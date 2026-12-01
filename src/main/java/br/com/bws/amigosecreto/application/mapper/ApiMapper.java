@@ -1,0 +1,16 @@
+package br.com.bws.amigosecreto.application.mapper;
+import br.com.bws.amigosecreto.application.dto.ApiDtos.*;
+import br.com.bws.amigosecreto.domain.entity.*;
+public final class ApiMapper {
+    private ApiMapper() {}
+    public static GroupResponse group(SecretGroup g, long count) {
+        return new GroupResponse(g.getId(),g.getName(),g.getOrganizerName(),g.getDescription(),g.getEventDate(),
+                g.getLocation(),g.getGiftAmount(),g.getStatus(),g.getCreatedAt(),g.getDrawnAt(),count);
+    }
+    public static ParticipantResponse participant(Participant p) {
+        return new ParticipantResponse(p.getId(),p.getName(),p.getGiftSuggestions(),p.getCreatedAt());
+    }
+    public static RestrictionResponse restriction(DrawRestriction r) {
+        return new RestrictionResponse(r.getId(),r.getSource().getId(),r.getTarget().getId());
+    }
+}

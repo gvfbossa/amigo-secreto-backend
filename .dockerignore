@@ -1,0 +1,9 @@
+# Allowlist: somente os arquivos necessários para build e testes.
+**
+!pom.xml
+!mvnw
+!.mvn/
+!.mvn/wrapper/
+!.mvn/wrapper/maven-wrapper.properties
+!src/
+!src/**

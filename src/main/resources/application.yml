@@ -1,0 +1,69 @@
+server:
+  port: ${SERVER_PORT:8080}
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  forward-headers-strategy: none
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+  tomcat:
+    redirect-context-root: false
+    max-http-form-post-size: 32KB
+    max-swallow-size: 32KB
+spring:
+  application:
+    name: amigo-secreto
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/amigo-secreto;DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=10000}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  h2:
+    console:
+      enabled: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+app:
+  cors-origins: ${CORS_ORIGINS:http://localhost:4200,http://127.0.0.1:4200}
+  trusted-proxy-ips: ${TRUSTED_PROXY_IPS:}
+  public-rate:
+    window-seconds: ${PUBLIC_RATE_WINDOW_SECONDS:900}
+    create-limit: ${GROUP_CREATE_LIMIT:20}
+    join-limit: ${PARTICIPANT_JOIN_LIMIT:240}
+    result-limit: ${INDIVIDUAL_RESULT_LIMIT:600}
+  admin-session-hours: ${ADMIN_SESSION_HOURS:8}
+  login-max-attempts: ${LOGIN_MAX_ATTEMPTS:10}
+  login-window-seconds: ${LOGIN_WINDOW_SECONDS:900}
+springdoc:
+  override-with-generic-response: false
+  swagger-ui:
+    persist-authorization: false
+logging:
+  level:
+    org.springframework.security: WARN
+
+management:
+  endpoints:
+    access:
+      default: none
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      access: unrestricted
+      show-details: never
+      show-components: never
+  health:
+    defaults:
+      enabled: false
+    db:
+      enabled: true

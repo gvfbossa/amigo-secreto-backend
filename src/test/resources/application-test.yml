@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:amigo-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000
+    username: sa
+    password:
+app:
+  login-max-attempts: 1000
+  public-rate:
+    create-limit: 10000
+    join-limit: 10000
+    result-limit: 10000

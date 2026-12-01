@@ -1,0 +1,14 @@
+/target/
+/data/
+*.mv.db
+*.trace.db
+*.lock.db
+.idea/
+.vscode/
+*.iml
+.env
+*.log
+.env.*
+!.env.example
+__pycache__/
+*.pyc

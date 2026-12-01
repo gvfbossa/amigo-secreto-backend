@@ -1,0 +1,17 @@
+# Configurações obrigatórias para a instância única atrás do Nginx.
+server:
+  address: 0.0.0.0
+  port: 8080
+spring:
+  datasource:
+    url: jdbc:h2:file:/app/data/amigo-secreto;DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=10000
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+app:
+  cors-origins: ${CORS_ORIGINS:}
+  trusted-proxy-ips: ${TRUSTED_PROXY_IPS:}
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
