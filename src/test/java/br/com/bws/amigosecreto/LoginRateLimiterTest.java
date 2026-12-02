@@ -13,18 +13,18 @@ class LoginRateLimiterTest {
         public Instant instant() { return now; }
         void advance(long seconds) { now=now.plusSeconds(seconds); }
     }
-    @Test void limitsAttemptsPerGroupIpAndAllowsAgainAfterWindow() {
+    @Test void limitsAttemptsPerAccountIpAndAllowsAgainAfterWindow() {
         MutableClock clock=new MutableClock(); LoginRateLimiter limiter=new LoginRateLimiter(2,900,clock);
-        UUID group=UUID.randomUUID(); limiter.check(group,"127.0.0.1"); limiter.check(group,"127.0.0.1");
+        String group="account-hash"; limiter.check(group,"127.0.0.1"); limiter.check(group,"127.0.0.1");
         assertThatThrownBy(()->limiter.check(group,"127.0.0.1")).isInstanceOf(BusinessException.class)
                 .extracting(e->((BusinessException)e).status().value()).isEqualTo(429);
         assertThatCode(()->limiter.check(group,"127.0.0.2")).doesNotThrowAnyException();
         clock.advance(900);
         assertThatCode(()->limiter.check(group,"127.0.0.1")).doesNotThrowAnyException();
     }
-    @Test void globalIpLimitPreventsBypassUsingMultipleGroupIds() {
+    @Test void globalIpLimitPreventsBypassUsingMultipleAccountHashes() {
         LoginRateLimiter limiter=new LoginRateLimiter(1,900,new MutableClock());
-        for(int i=0;i<3;i++) limiter.check(UUID.randomUUID(),"127.0.0.1");
-        assertThatThrownBy(()->limiter.check(UUID.randomUUID(),"127.0.0.1")).isInstanceOf(BusinessException.class);
+        for(int i=0;i<3;i++) limiter.check(UUID.randomUUID().toString(),"127.0.0.1");
+        assertThatThrownBy(()->limiter.check(UUID.randomUUID().toString(),"127.0.0.1")).isInstanceOf(BusinessException.class);
     }
 }

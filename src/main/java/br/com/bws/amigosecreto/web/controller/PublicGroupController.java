@@ -1,42 +1,32 @@
 package br.com.bws.amigosecreto.web.controller;
 import br.com.bws.amigosecreto.application.dto.ApiDtos.*;
-import br.com.bws.amigosecreto.application.service.*;
+import br.com.bws.amigosecreto.application.service.GroupService;
+import br.com.bws.amigosecreto.config.AccessPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.net.URI;
 import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/groups")
-@Tag(name="Grupos públicos")
 public class PublicGroupController {
     private final GroupService groups;
-    private final AuthService auth;
-    private final LoginRateLimiter limiter;
-    public PublicGroupController(GroupService groups,AuthService auth,LoginRateLimiter limiter) {
-        this.groups=groups; this.auth=auth; this.limiter=limiter;
-    }
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary="Criar grupo",description="Retorna o identificador público e os caminhos para participação e login; a senha não é retornada.")
-    public ResponseEntity<CreatedGroupResponse> create(@Valid @RequestBody CreateGroupRequest input) {
-        CreatedGroupResponse result=groups.create(input);
+    public PublicGroupController(GroupService groups) { this.groups=groups; }
+    @PostMapping @SecurityRequirement(name="sessionCookie")
+    @Operation(summary="Criar grupo do usuário autenticado",description="Participação opcional na mesma transação; não gera credenciais. participationPath é caminho da API, não URL de página.")
+    public ResponseEntity<CreatedGroupResponse> create(@AuthenticationPrincipal AccessPrincipal principal,@Valid @RequestBody CreateGroupRequest input) {
+        var result=groups.create(principal.userId(),input);
         return ResponseEntity.created(URI.create("/api/v1/groups/"+result.group().id())).body(result);
     }
     @GetMapping("/{groupId}")
-    @Operation(summary="Consultar evento público",description="Não inclui lista de participantes, credenciais ou resultados.")
+    @Operation(summary="Consultar convite público",description="Somente evento e contador; sem usuários, e-mails ou resultados. Quem conhece UUID pode ler endereço/local.")
     public GroupResponse get(@PathVariable UUID groupId) { return groups.get(groupId); }
-    @PostMapping("/{groupId}/participants")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary="Participar do grupo",description="Guarde o token retornado: ele só será mostrado nesta resposta. Limite de 200 participantes por grupo.")
-    public ParticipantAccessResponse join(@PathVariable UUID groupId,@Valid @RequestBody ParticipantRequest input) { return groups.join(groupId,input); }
-    @PostMapping("/{groupId}/admin/sessions")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary="Autenticar administrador",description="10 tentativas por IP/grupo e 30 por IP a cada 15 minutos. Token válido por 8 horas por padrão.")
-    public SessionResponse login(@PathVariable UUID groupId,@Valid @RequestBody LoginRequest input,HttpServletRequest request) {
-        limiter.check(groupId,request.getRemoteAddr()); return auth.login(groupId,input);
+    @PostMapping("/{groupId}/participants") @ResponseStatus(HttpStatus.CREATED) @SecurityRequirement(name="sessionCookie")
+    @Operation(summary="Inscrever usuário autenticado",description="Uma participação por conta/grupo; somente OPEN; até 200 participantes.")
+    public ParticipantResponse join(@AuthenticationPrincipal AccessPrincipal principal,@PathVariable UUID groupId,@Valid @RequestBody ParticipantRequest input) {
+        return groups.join(principal.userId(),groupId,input);
     }
 }

@@ -9,12 +9,13 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from auth_http_smoke import Client, exercise
 
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = ROOT / 'target/validation'
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 PROJECT = 'amigo-deploy-validation-' + secrets.token_hex(4)
-IMAGE = 'amigo-secreto-deploy-validation:local'
+IMAGE = 'amigo-secreto-auth-validation:local'
 ENV_FILE = ARTIFACTS / (PROJECT + '.env')
 RESULT = ARTIFACTS / 'docker-smoke-result.json'
 checks = []
@@ -27,12 +28,13 @@ values = {
     'DOCKER_IMAGE': IMAGE.rsplit(':', 1)[0], 'IMAGE_TAG': 'local', 'HOST_PORT': str(port),
     'SPRING_PROFILES_ACTIVE': 'container', 'CORS_ORIGINS': 'https://frontend.example',
     'TRUSTED_PROXY_IPS': '192.0.2.1', 'DB_USERNAME': 'smoke_test',
-    'DB_PASSWORD': secrets.token_hex(24), 'GROUP_CREATE_LIMIT': '2',
-    'PARTICIPANT_JOIN_LIMIT': '240', 'INDIVIDUAL_RESULT_LIMIT': '2',
+    'DB_PASSWORD': secrets.token_hex(24), 'GROUP_CREATE_LIMIT': '20',
+    'ACCOUNT_REGISTER_LIMIT': '100',
+    'PARTICIPANT_JOIN_LIMIT': '240', 'INDIVIDUAL_RESULT_LIMIT': '600',
 }
 # Variáveis de shell não devem sobrescrever o arquivo de ambiente isolado.
 environment = {k: v for k, v in os.environ.items() if k not in {
-    *values, 'JAVA_TOOL_OPTIONS', 'ADMIN_SESSION_HOURS', 'LOGIN_MAX_ATTEMPTS',
+    *values, 'JAVA_TOOL_OPTIONS', 'SESSION_DAYS', 'LOGIN_MAX_ATTEMPTS',
     'LOGIN_WINDOW_SECONDS', 'PUBLIC_RATE_WINDOW_SECONDS', 'COMPOSE_FILE',
     'COMPOSE_PROJECT_NAME', 'COMPOSE_PROFILES', 'COMPOSE_ENV_FILES'}}
 
@@ -105,27 +107,20 @@ try:
     check('internal endpoint unavailable', request('GET', '/actuator/env')[0] == 401)
     status, headers, _ = request('OPTIONS', '/api/v1/groups', headers={
         'Origin': 'https://frontend.example', 'Access-Control-Request-Method': 'POST',
-        'Access-Control-Request-Headers': 'Authorization,Content-Type,Accept'})
+        'Access-Control-Request-Headers': 'X-CSRF-TOKEN,Content-Type,Accept'})
     check('authorized preflight', status == 200 and headers.get('Access-Control-Allow-Origin') == 'https://frontend.example')
     check('unauthorized preflight', request('OPTIONS', '/api/v1/groups', headers={
         'Origin': 'https://evil.example', 'Access-Control-Request-Method': 'POST'})[0] == 403)
-    payload = {'name': 'Grupo fictício de validação Docker', 'organizerName': 'Teste',
-               'eventDate': '2100-12-20', 'minGiftAmount': 50, 'maxGiftAmount': 100, 'adminPassword': 'Synthetic-test-only-123'}
-    status, _, group = request('POST', '/api/v1/groups', payload)
-    check('create synthetic group', status == 201)
-    group_id = group['group']['id']
-    status, _, session = request('POST', '/api/v1/groups/'+group_id+'/admin/sessions', {'password': payload['adminPassword']})
-    check('administrative login', status == 201)
-    status, _, participant = request('POST', '/api/v1/groups/'+group_id+'/participants', {'name': 'Pessoa de teste'})
-    check('synthetic participant', status == 201)
+    auth_checks, account, group_id, credential_values = exercise(f'http://127.0.0.1:{port}')
+    checks.extend(auth_checks)
     # Host -> gateway: headers encaminhados influenciam protocolo/IP apenas se o gateway foi autorizado.
     status, headers, _ = request('GET', '/actuator/health', headers={'X-Forwarded-Proto': 'https'})
     check('Docker gateway matches trusted TCP peer and HTTPS', status == 200 and headers.get('Strict-Transport-Security') is not None)
     for address in ['198.51.100.10', '198.51.100.11']:
-        for _ in range(2):
-            check('individual quota permits distinct proxy client '+address,
-                  request('GET', '/api/v1/me/result', headers={'X-Forwarded-For': address})[0] == 401)
-        status, headers, body = request('GET', '/api/v1/me/result', headers={
+        for _ in range(600):
+            assert request('GET', '/api/v1/groups/00000000-0000-0000-0000-000000000001/result', headers={'X-Forwarded-For': address})[0] == 401
+        check('individual quota permits 600 requests for distinct proxy client '+address, True)
+        status, headers, body = request('GET', '/api/v1/groups/00000000-0000-0000-0000-000000000001/result', headers={
             'X-Forwarded-For': address, 'Origin': 'https://frontend.example'})
         check('quota rejects excess for '+address, status == 429 and headers.get('Retry-After') == '900'
               and body['code'] == 'RATE_LIMITED' and 'Retry-After' in headers.get('Access-Control-Expose-Headers', ''))
@@ -133,13 +128,12 @@ try:
     compose('up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '180', 'backend')
     check('container actually recreated', compose('ps', '-q', 'backend').strip() != old_id)
     status, _, persisted = request('GET', '/api/v1/groups/'+group_id)
-    check('group persists after recreation', status == 200 and persisted['id'] == group_id and persisted['participantCount'] == 1)
-    status, _, _ = request('GET', '/api/v1/groups/'+group_id+'/admin', headers={'Authorization': 'Bearer '+session['accessToken']})
-    check('administrative session persists', status == 200)
-    status, _, _ = request('GET', '/api/v1/me/result', headers={'Authorization': 'Bearer '+participant['token']})
-    check('individual credential persists', status == 200)
+    check('group persists after recreation', status == 200 and persisted['id'] == group_id and persisted['participantCount'] == 3)
+    check('user session persists after recreation', account.request('GET', '/api/v1/auth/me')[0] == 200)
+    check('owner authorization persists', account.request('GET', '/api/v1/groups/'+group_id+'/admin')[0] == 200)
     logs = compose('logs', '--no-color', 'backend')
     (ARTIFACTS / 'docker-recreated.log').write_text(logs)
+    check('application logs omit credentials', all(secret not in logs for secret in credential_values))
     check('Flyway validates existing schema', 'Successfully validated 1 migration' in logs and 'No migration necessary' in logs)
     # Testa o procedimento de backup/restauração, sempre com o backend parado.
     compose('stop', 'backend')
@@ -165,7 +159,8 @@ try:
                     '-f', str(override), '-p', PROJECT]
     run(*compose_args, 'up', '-d', '--wait', '--wait-timeout', '180', 'backend')
     status, _, persisted = request('GET', '/api/v1/groups/'+group_id)
-    check('restored database contains group and participant', status == 200 and persisted['participantCount'] == 1)
+    check('restored database contains group and participant', status == 200 and persisted['participantCount'] == 3)
+    check('restored session remains usable', account.request('GET', '/api/v1/auth/me')[0] == 200)
     run(*compose_args, 'down', '--timeout', '30')
     run('docker', 'volume', 'rm', restore_volume)
     restore_volume = None

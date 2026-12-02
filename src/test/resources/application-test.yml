@@ -6,6 +6,7 @@ spring:
 app:
   login-max-attempts: 1000
   public-rate:
+    register-limit: 10000
     create-limit: 10000
     join-limit: 10000
     result-limit: 10000

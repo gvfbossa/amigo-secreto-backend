@@ -8,6 +8,7 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
 app:
+  cookie-secure: true
   cors-origins: ${CORS_ORIGINS:}
   trusted-proxy-ips: ${TRUSTED_PROXY_IPS:}
 springdoc:

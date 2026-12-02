@@ -1,9 +1,8 @@
 package br.com.bws.amigosecreto.application.dto;
 
 import br.com.bws.amigosecreto.domain.entity.GroupStatus;
-import br.com.bws.amigosecreto.application.validation.AdminPassword;
+import br.com.bws.amigosecreto.application.validation.AccountPassword;
 import br.com.bws.amigosecreto.application.validation.ValidGiftRange;
-import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
@@ -19,36 +18,56 @@ public final class ApiDtos {
     @ValidGiftRange
     public record CreateGroupRequest(
             @NotBlank @Size(max=100) String name,
-            @NotBlank @Size(max=100) String organizerName,
             @Schema(nullable=true) @Size(max=2000) String description,
             @NotNull @FutureOrPresent LocalDate eventDate,
             @Schema(nullable=true) @Size(max=250) String location,
             @Schema(nullable=true, description="Endereço completo em texto livre; opcional e independente do local") @Size(max=1000) String address,
-            @Schema(nullable=true, description="Valor mínimo opcional, positivo, até duas casas decimais")
+            @Schema(nullable=true, description="Valor mínimo opcional, positivo, até duas casas decimais",maximum="9999999999.99",multipleOf=0.01)
             @DecimalMin(value="0.00",inclusive=false) @Digits(integer=10, fraction=2) BigDecimal minGiftAmount,
-            @Schema(nullable=true, description="Valor máximo opcional, positivo e não inferior ao mínimo, até duas casas decimais")
+            @Schema(nullable=true, description="Valor máximo opcional, positivo e não inferior ao mínimo, até duas casas decimais",maximum="9999999999.99",multipleOf=0.01)
             @DecimalMin(value="0.00",inclusive=false) @Digits(integer=10, fraction=2) BigDecimal maxGiftAmount,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,format="password",minLength=8,description="Mínimo de 8 caracteres, maiúscula, minúscula, número e pontuação/símbolo; máximo de 72 bytes UTF-8")
-            @AdminPassword String adminPassword,
-            @Schema(nullable=true,description="Omitido ou null: organizador não participa. Objeto válido: inscreve na mesma transação e retorna a chave individual somente nesta resposta")
-            @Valid ParticipantRequest organizerParticipant) implements GiftRange {}
+            @Schema(description="Padrão false: somente organiza") boolean participate,
+            @Schema(nullable=true,description="Sugestões próprias; somente quando participate=true") @Size(max=2000) String giftSuggestions) implements GiftRange {
+        @AssertTrue(message="Sugestões do organizador exigem participate=true.")
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isParticipationConsistent() { return participate || giftSuggestions==null || giftSuggestions.isBlank(); }
+    }
     @ValidGiftRange
     public record UpdateGroupRequest(
             @NotBlank @Size(max=100) String name,
-            @NotBlank @Size(max=100) String organizerName,
             @Schema(nullable=true) @Size(max=2000) String description,
             @NotNull @FutureOrPresent LocalDate eventDate,
             @Schema(nullable=true) @Size(max=250) String location,
             @Schema(nullable=true,description="Endereço completo em texto livre") @Size(max=1000) String address,
-            @Schema(nullable=true,description="Valor mínimo opcional e positivo")
+            @Schema(nullable=true,description="Valor mínimo opcional e positivo",maximum="9999999999.99",multipleOf=0.01)
             @DecimalMin(value="0.00",inclusive=false) @Digits(integer=10, fraction=2) BigDecimal minGiftAmount,
-            @Schema(nullable=true,description="Valor máximo opcional e positivo, não inferior ao mínimo")
+            @Schema(nullable=true,description="Valor máximo opcional e positivo, não inferior ao mínimo",maximum="9999999999.99",multipleOf=0.01)
             @DecimalMin(value="0.00",inclusive=false) @Digits(integer=10, fraction=2) BigDecimal maxGiftAmount) implements GiftRange {}
-    public record LoginRequest(
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,format="password",minLength=1,description="Senha cadastrada, sem exigir a nova complexidade; até 72 bytes UTF-8, sem normalizar ou aparar")
-            @AdminPassword(strong=false,message="Informe a senha cadastrada, com no máximo 72 bytes em UTF-8.") String password) {}
-    public record ParticipantRequest(@NotBlank @Size(max=100) String name,
-                 @Schema(nullable=true) @Size(max=2000) String giftSuggestions) {}
+    public record RegisterRequest(
+            @NotBlank @Size(max=100) String name,
+            @NotBlank @Email @Size(max=254) String email,
+            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,format="password",accessMode=Schema.AccessMode.WRITE_ONLY) @AccountPassword String password,
+            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,format="password",accessMode=Schema.AccessMode.WRITE_ONLY) @NotNull String passwordConfirmation) {
+        public RegisterRequest { email=normalizeEmail(email); }
+        @AssertTrue(message="A confirmação de senha deve ser igual à senha.")
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isPasswordConfirmed() { return password!=null && password.equals(passwordConfirmation); }
+        @Override public String toString() { return "RegisterRequest[REDACTED]"; }
+    }
+    public record LoginRequest(@NotBlank @Email @Size(max=254) String email,
+            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,format="password",accessMode=Schema.AccessMode.WRITE_ONLY)
+            @AccountPassword(strong=false,message="Informe uma senha válida de até 72 bytes UTF-8.") String password) {
+        public LoginRequest { email=normalizeEmail(email); }
+        @Override public String toString() { return "LoginRequest[REDACTED]"; }
+    }
+    public static String normalizeEmail(String value) { return value==null?null:value.strip().toLowerCase(java.util.Locale.ROOT); }
+    public record ParticipantRequest(@Schema(nullable=true) @Size(max=2000) String giftSuggestions) {}
+    public record UserResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) UUID id,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String name,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String email,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant createdAt) {}
+    public record AuthResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) UserResponse user,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant expiresAt) {}
+    public record CsrfResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String headerName,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String token) {
+        @Override public String toString() { return "CsrfResponse[REDACTED]"; }
+    }
+    public record MyGroupsResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) java.util.List<GroupResponse> administered,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) java.util.List<GroupResponse> participating) {}
     public record RestrictionRequest(@NotNull @Positive Long sourceId, @NotNull @Positive Long targetId) {}
     public record GroupResponse(
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) UUID id,
@@ -64,26 +83,13 @@ public final class ApiDtos {
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant createdAt,
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED, nullable=true) Instant drawnAt,
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) long participantCount) {}
-    public record CreatedGroupResponse(
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) GroupResponse group,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String participationPath,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String adminLoginPath,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,nullable=true,description="Acesso individual do organizador, apenas quando solicitado; não é uma sessão administrativa")
-            ParticipantAccessResponse organizerParticipant) {}
+    public record CreatedGroupResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) GroupResponse group,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String participationPath,
+            @Schema(requiredMode=Schema.RequiredMode.REQUIRED,nullable=true) ParticipantResponse organizerParticipant) {}
     public record ParticipantResponse(
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) Long id,
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String name,
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED, nullable=true) String giftSuggestions,
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant createdAt) {}
-    public record ParticipantAccessResponse(
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) ParticipantResponse participant,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String token) {}
-    public record TokenResponse(
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String token) {}
-    public record SessionResponse(
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String accessToken,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) String tokenType,
-            @Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant expiresAt) {}
     public record RestrictionResponse(
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) Long id,
             @Schema(requiredMode=Schema.RequiredMode.REQUIRED) Long sourceId,

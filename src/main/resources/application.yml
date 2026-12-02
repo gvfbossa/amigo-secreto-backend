@@ -34,10 +34,12 @@ app:
   trusted-proxy-ips: ${TRUSTED_PROXY_IPS:}
   public-rate:
     window-seconds: ${PUBLIC_RATE_WINDOW_SECONDS:900}
+    register-limit: ${ACCOUNT_REGISTER_LIMIT:30}
     create-limit: ${GROUP_CREATE_LIMIT:20}
     join-limit: ${PARTICIPANT_JOIN_LIMIT:240}
     result-limit: ${INDIVIDUAL_RESULT_LIMIT:600}
-  admin-session-hours: ${ADMIN_SESSION_HOURS:8}
+  session-days: ${SESSION_DAYS:30}
+  cookie-secure: ${COOKIE_SECURE:false}
   login-max-attempts: ${LOGIN_MAX_ATTEMPTS:10}
   login-window-seconds: ${LOGIN_WINDOW_SECONDS:900}
 springdoc:

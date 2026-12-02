@@ -20,4 +20,9 @@ class DeploymentConfigurationTest {
         assertThatCode(()->config.trustedProxies("172.30.0.1,::1",published())).doesNotThrowAnyException();
         assertThatCode(()->config.trustedProxies("",new MockEnvironment())).doesNotThrowAnyException();
     }
+    @Test void publishedRejectsInsecureCookiesAndSessionsOver30Days() {
+        assertThatIllegalArgumentException().isThrownBy(()->new SessionCookies(false,java.time.Clock.systemUTC(),published()));
+        assertThatCode(()->new SessionCookies(true,java.time.Clock.systemUTC(),published())).doesNotThrowAnyException();
+        for(long days:new long[]{0,31}) assertThatIllegalArgumentException().isThrownBy(()->new br.com.bws.amigosecreto.application.service.AuthService(null,null,null,null,java.time.Clock.systemUTC(),days));
+    }
 }

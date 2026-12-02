@@ -13,8 +13,8 @@ public class SecretGroup {
     private UUID id;
     @Column(length = 100)
     private String name;
-    @Column(length = 100)
-    private String organizerName;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="organizer_id")
+    private AppUser organizer;
     @Column(length = 2000)
     private String description;
     private LocalDate eventDate;
@@ -26,8 +26,6 @@ public class SecretGroup {
     private BigDecimal minGiftAmount;
     @Column(precision = 12, scale = 2)
     private BigDecimal maxGiftAmount;
-    @Column(length = 60)
-    private String passwordHash;
     @Enumerated(EnumType.STRING)
     private GroupStatus status;
     private Instant createdAt;
@@ -38,8 +36,8 @@ public class SecretGroup {
     public void setId(UUID id) { this.id = id; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
-    public String getOrganizerName() { return organizerName; }
-    public void setOrganizerName(String organizerName) { this.organizerName = organizerName; }
+    public AppUser getOrganizer() { return organizer; }
+    public void setOrganizer(AppUser organizer) { this.organizer=organizer; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public LocalDate getEventDate() { return eventDate; }
@@ -52,8 +50,6 @@ public class SecretGroup {
     public void setMinGiftAmount(BigDecimal minGiftAmount) { this.minGiftAmount = minGiftAmount; }
     public BigDecimal getMaxGiftAmount() { return maxGiftAmount; }
     public void setMaxGiftAmount(BigDecimal maxGiftAmount) { this.maxGiftAmount = maxGiftAmount; }
-    public String getPasswordHash() { return passwordHash; }
-    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public GroupStatus getStatus() { return status; }
     public void setStatus(GroupStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }

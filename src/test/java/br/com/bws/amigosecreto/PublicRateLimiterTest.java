@@ -15,7 +15,7 @@ class PublicRateLimiterTest {
     }
     @Test void separatesOperationsAndClientsAndExpiresWindows() {
         MutableClock clock=new MutableClock();
-        PublicRateLimiter limiter=new PublicRateLimiter(2,240,600,900,clock);
+        PublicRateLimiter limiter=new PublicRateLimiter(2,240,600,30,900,clock);
         assertThat(limiter.allow(Operation.CREATE,"a")).isTrue();
         assertThat(limiter.allow(Operation.CREATE,"a")).isTrue();
         assertThat(limiter.allow(Operation.CREATE,"a")).isFalse();
@@ -28,12 +28,12 @@ class PublicRateLimiterTest {
         assertThat(limiter.allow(Operation.CREATE,"a")).isTrue();
     }
     @Test void boundsMemoryButKeepsExistingClientsUsable() {
-        PublicRateLimiter limiter=new PublicRateLimiter(2,240,600,900,Clock.systemUTC());
+        PublicRateLimiter limiter=new PublicRateLimiter(2,240,600,30,900,Clock.systemUTC());
         for(int i=0;i<10000;i++) assertThat(limiter.allow(Operation.CREATE,"ip-"+i)).isTrue();
         assertThat(limiter.allow(Operation.CREATE,"new-ip")).isFalse();
         assertThat(limiter.allow(Operation.CREATE,"ip-0")).isTrue();
     }
     @Test void rejectsNonPositiveSettings() {
-        assertThatIllegalArgumentException().isThrownBy(()->new PublicRateLimiter(0,1,1,1,Clock.systemUTC()));
+        assertThatIllegalArgumentException().isThrownBy(()->new PublicRateLimiter(0,1,1,1,1,Clock.systemUTC()));
     }
 }

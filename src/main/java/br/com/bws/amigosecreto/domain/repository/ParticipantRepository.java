@@ -5,6 +5,7 @@ import java.util.*;
 public interface ParticipantRepository extends JpaRepository<Participant, Long> {
     List<Participant> findByGroupIdOrderById(UUID groupId);
     Optional<Participant> findByIdAndGroupId(Long id, UUID groupId);
-    Optional<Participant> findByTokenHash(String tokenHash);
+    Optional<Participant> findByGroupIdAndUserId(UUID groupId,UUID userId);
+    boolean existsByGroupIdAndUserId(UUID groupId,UUID userId);
     long countByGroupId(UUID groupId);
 }

@@ -17,12 +17,12 @@ public class LoginRateLimiter {
         if(limit<1 || windowSeconds<1) throw new IllegalArgumentException("Limites devem ser positivos");
         this.limit=limit; this.windowSeconds=windowSeconds; this.clock=clock;
     }
-    public synchronized void check(UUID groupId,String address) {
+    public synchronized void check(String normalizedEmailHash,String address) {
         Instant now=clock.instant();
         windows.entrySet().removeIf(e->!e.getValue().expiresAt().isAfter(now));
         if(windows.size()>=10000) throw limited();
         consume("ip:"+address,limit*3,now);
-        consume("group:"+groupId+":"+address,limit,now);
+        consume("account:"+normalizedEmailHash+":"+address,limit,now);
     }
     private void consume(String key,int max,Instant now) {
         Window current=windows.getOrDefault(key,new Window(now.plusSeconds(windowSeconds),0));

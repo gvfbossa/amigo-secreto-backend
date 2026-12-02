@@ -1,13 +1,13 @@
 package br.com.bws.amigosecreto;
 
-import br.com.bws.amigosecreto.application.validation.AdminPassword;
+import br.com.bws.amigosecreto.application.validation.AccountPassword;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 
-class AdminPasswordValidationTest {
-    private record NewPassword(@AdminPassword String value) {}
-    private record LoginPassword(@AdminPassword(strong=false) String value) {}
+class AccountPasswordValidationTest {
+    private record NewPassword(@AccountPassword String value) {}
+    private record LoginPassword(@AccountPassword(strong=false) String value) {}
     @Test void rejectsNullMalformedUnicodeAndTooFewCodePoints() {
         try(var factory=Validation.buildDefaultValidatorFactory()) {
             var validator=factory.getValidator();
@@ -15,7 +15,7 @@ class AdminPasswordValidationTest {
                 assertThat(validator.validate(new NewPassword(password))).hasSize(1);
         }
     }
-    @Test void loginDoesNotEnforceComplexityButStillRejectsOversizedUtf8AndMalformedUnicode() {
+    @Test void loginTransportStillRejectsOversizedUtf8AndMalformedUnicode() {
         try(var factory=Validation.buildDefaultValidatorFactory()) {
             var validator=factory.getValidator();
             assertThat(validator.validate(new LoginPassword("          "))).isEmpty();

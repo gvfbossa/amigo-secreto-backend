@@ -33,22 +33,27 @@ public class OpenApiErrorsConfig {
                 add(operation,"500","Erro interno sem detalhes sensíveis");
                 if(operation.getResponses().values().stream().anyMatch(r->r.getContent()!=null))
                     add(operation,"406","Formato de resposta não suportado; aceite application/json");
-                boolean login=path.endsWith("/admin/sessions");
-                boolean admin=path.contains("/admin") && !login;
-                boolean individual=path.equals("/api/v1/me/result");
-                if(admin || individual || login) add(operation,"401","Credencial ausente, inválida ou expirada");
-                if(admin) add(operation,"403","Sessão não pertence ao grupo");
-                if(!path.equals("/api/v1/groups") && !login && !individual) add(operation,"404","Recurso não encontrado no grupo");
-                if(path.endsWith("/participants") && method.name().equals("POST") || path.endsWith("/draw") ||
-                        path.contains("/restrictions") && !method.name().equals("GET") ||
-                        path.endsWith("/token") || path.endsWith("/participants/{participantId}") || method.name().equals("PUT"))
-                    add(operation,"409","Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente");
+                boolean auth=path.startsWith("/api/v1/auth/");
+                boolean publicRead=path.equals("/api/v1/groups/{groupId}") && method.name().equals("GET") || path.equals("/api/v1/auth/csrf");
+                boolean anonymous=publicRead || path.equals("/api/v1/auth/register") || path.equals("/api/v1/auth/login");
+                boolean mutation=!method.name().equals("GET");
+                if(!anonymous || path.equals("/api/v1/auth/login")) add(operation,"401","Sessão ausente/expirada/revogada ou credenciais inválidas");
+                if(!anonymous || mutation) add(operation,"403","Sem permissão, sem participação ou CSRF inválido");
+                if(!auth && path.contains("{groupId}")) add(operation,"404","Recurso não encontrado no grupo");
+                if(mutation && !auth || path.equals("/api/v1/auth/register"))
+                    add(operation,"409","E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito");
+                if(mutation) {
+                    if(operation.getSecurity()==null) operation.setSecurity(new java.util.ArrayList<>());
+                    if(operation.getSecurity().isEmpty()) operation.addSecurityItem(new io.swagger.v3.oas.models.security.SecurityRequirement().addList("csrfHeader"));
+                    else operation.getSecurity().forEach(requirement->requirement.addList("csrfHeader"));
+                }
                 if(method.name().equals("POST") || method.name().equals("PUT")) {
                     add(operation,"413","Corpo acima de 32 KiB");
                     if(operation.getRequestBody()!=null) add(operation,"415","Content-Type não suportado; use application/json");
                 }
-                boolean publicWrite=method.name().equals("POST") && (path.equals("/api/v1/groups") || path.equals("/api/v1/groups/{groupId}/participants"));
-                if(login || individual || publicWrite) {
+                boolean limited=path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/register") ||
+                        path.endsWith("/result") || mutation && (path.equals("/api/v1/groups") || path.endsWith("/participants"));
+                if(limited) {
                     add(operation,"429","Limite de requisições por IP atingido");
                     operation.getResponses().get("429").addHeaderObject("Retry-After",new io.swagger.v3.oas.models.headers.Header()
                             .description("Segundos de espera conservadora; janela configurável, 900 por padrão").schema(new IntegerSchema()));

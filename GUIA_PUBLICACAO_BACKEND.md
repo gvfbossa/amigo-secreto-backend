@@ -2,9 +2,21 @@
 
 Este guia prepara uma publicação futura de homologação com instância única: Firebase Hosting → HTTPS/Nginx/Certbot existentes → `127.0.0.1:<HOST_PORT>` → container Java 21 → H2 no volume `/app/data`. Nenhum comando de publicação foi executado nesta preparação. Execute comandos da VPS somente na etapa posterior autorizada, com uma conta já habilitada para Docker; este guia não instala serviços nem altera permissões globais.
 
-## Compatibilidade da versão MEL
+## Publicação coordenada da autenticação por conta
 
-A V1 foi remodelada por autorização explícita de reinício da base em desenvolvimento. Esta versão exige base nova e frontend atualizado para minGiftAmount/maxGiftAmount, endereço e nova política de senha. Flyway recusará o checksum de uma base com a V1 anterior. Não executar repair/clean para mascarar a incompatibilidade. Planejar backup, base nova e publicação coordenada. Nenhum banco existente foi acessado/zerado nesta implementação. Rollback continua condicionado à compatibilidade do schema; não iniciar a imagem antiga contra o schema remodelado.
+Esta versão substitui integralmente senhas por grupo, Bearer e chaves individuais por contas e cookies. Exige frontend adaptado, **base nova** e domínio de frontend HTTPS sob `bossawebsolutions.com.br`, no mesmo site da API. O nome ainda será aprovado. A combinação atual `amigo-secreto-fde61.web.app` → `api.amigosecreto.bossawebsolutions.com.br` é cross-site e não autentica com SameSite=Lax. Não usar SameSite=None/localStorage como contorno. CORS não supera bloqueio de terceiros no Safari e outros navegadores.
+
+Não alterar DNS/Firebase/Nginx nem publicar antes de aprovação dos testes e da adaptação do frontend. O frontend publicado anterior é incompatível. Consultar `FRONTEND_HANDOFF.md` e o relatório local `RELATORIO_REFACTOR_AUTENTICACAO_BACKEND.md`.
+
+Somente V1 foi remodelada por autorização: usuários, propriedade dos grupos, participações únicas e sessões revogáveis. Banco anterior falha por checksum. Nenhum banco persistente foi acessado/apagado. Não usar repair/baseline/clean. Na etapa operacional futura, responsável fará backup offline e preparará um volume novo, preservando o antigo para rollback com imagem/frontend correspondentes. Não iniciar imagem antiga no schema novo ou vice-versa.
+
+## Cookies, CORS e CSRF
+
+Cookie de sessão `__Host-noel-session`: Secure, HttpOnly, host-only, Path=/, SameSite=Lax, Max-Age até 30 dias; expiração absoluta/revogação no servidor, somente SHA-256 armazenado. Sem Domain compartilhado entre subdomínios. Cookie CSRF `__Host-noel-csrf` também Secure/HttpOnly/Lax; GET `/api/v1/auth/csrf` fornece token mascarado em JSON, mantido em memória pela SPA. Header `X-CSRF-TOKEN` obrigatório em todas as mutações, inclusive register/login/logout. Após cadastro/login/logout renovar CSRF. Não configurar caches nas respostas autenticadas ou no bootstrap CSRF. Não registrar Cookie, Set-Cookie, corpos de autenticação ou SQL com valores.
+
+A SPA deve usar withCredentials somente na API. CORS aceita credenciais em origens exatas, sem wildcard; Content-Type/Accept/X-CSRF-TOKEN; expõe Location/Retry-After. Nginx deve preservar Cookie/Set-Cookie, Origin e X-CSRF-TOKEN sem reescrever Domain/Path/SameSite, sem duplicar CORS. Não cachear `/api/v1/`. Verificar configurações/includes existentes na futura adaptação manual. A referência Nginx é somente exemplo e não foi instalada/modificada na VPS.
+
+Antes da publicação validar em HTTPS no domínio aprovado: cadastro automático, login, CSRF, reabertura do navegador, logout/revogação, expiração e Safari/iPhone/Chrome móvel. O domínio web.app poderá continuar servindo uma página pública, mas não deve ser considerado origem funcional autenticada desta versão.
 
 ## Valores a definir
 
@@ -14,7 +26,7 @@ A V1 foi remodelada por autorização explícita de reinício da base em desenvo
 | `<VERSION>` | Tag de release imutável, por exemplo uma versão aprovada pela equipe |
 | `<VPS_USER>`, `<VPS_HOST>`, `<DEPLOY_DIR>` | Acesso e diretório existentes na Contabo |
 | `<HOST_PORT>` | Porta TCP livre, sem conflito com serviços existentes |
-| `CORS_ORIGINS` | Origens HTTPS reais do Firebase, sem caminho nem barra final |
+| `CORS_ORIGINS` | Origem HTTPS personalizada aprovada do frontend, no mesmo site da API; sem caminho/barra final |
 | `TRUSTED_PROXY_IPS` | IP(s) exato(s) do peer TCP do Nginx observado dentro do container |
 | `DB_USERNAME`, `DB_PASSWORD` | Usuário dedicado e senha forte definidos antes de criar o banco |
 | TLS/DNS | DNS de `api.amigosecreto.bossawebsolutions.com.br`, vhost e certificados existentes |
@@ -32,19 +44,20 @@ O profile `container` usa `0.0.0.0:8080`, banco `jdbc:h2:file:/app/data/amigo-se
 | `DOCKER_IMAGE`, `IMAGE_TAG` | Imagem publicada e tag obrigatórias |
 | `HOST_PORT` | Porta obrigatória vinculada exclusivamente a `127.0.0.1` |
 | `SPRING_PROFILES_ACTIVE` | `container`; não usar `test` ou execução local na VPS |
-| `CORS_ORIGINS` | Lista obrigatória de origens HTTPS exatas; sem wildcard/credenciais CORS |
+| `CORS_ORIGINS` | Lista obrigatória de origens HTTPS exatas, com credenciais CORS; sem wildcard |
 | `TRUSTED_PROXY_IPS` | Lista obrigatória de IPs literais exatos, sem hostname/CIDR/wildcard |
 | `DB_USERNAME`, `DB_PASSWORD` | Obrigatórios no Compose; preservar os mesmos nas atualizações |
-| `ADMIN_SESSION_HOURS` | `8`, permitido entre 1 e 168 |
-| `LOGIN_MAX_ATTEMPTS` | `10` por IP/grupo; teto por IP = 3 vezes |
+| `SESSION_DAYS` | `30`, permitido entre 1 e 30, expiração absoluta |
+| `LOGIN_MAX_ATTEMPTS` | `10` por e-mail/IP; teto por IP = 3 vezes |
 | `LOGIN_WINDOW_SECONDS` | `900`; janela e `Retry-After` conservador do login |
-| `PUBLIC_RATE_WINDOW_SECONDS` | `900`; janela das três operações públicas limitadas |
+| `PUBLIC_RATE_WINDOW_SECONDS` | `900`; janela das operações limitadas |
+| `ACCOUNT_REGISTER_LIMIT` | `30` cadastros de conta por IP/janela |
 | `GROUP_CREATE_LIMIT` | `20` criações por IP/janela, entre todos os grupos |
-| `PARTICIPANT_JOIN_LIMIT` | `240` inscrições públicas por IP/janela, entre todos os grupos |
-| `INDIVIDUAL_RESULT_LIMIT` | `600` consultas individuais por IP/janela, com ou sem token válido |
+| `PARTICIPANT_JOIN_LIMIT` | `240` inscrições autenticadas por IP/janela, entre todos os grupos |
+| `INDIVIDUAL_RESULT_LIMIT` | `600` consultas individuais por IP/janela, com ou sem sessão válida |
 | `JAVA_TOOL_OPTIONS` | `-Xms128m`; opções adicionais da JVM, nunca segredos |
 
-Limites precisam ser positivos. Os limites públicos contam inclusive erros, antes de ler JSON/autenticar tokens. Preflight não consome cota. O limite de login existente continua contando tentativas com payload válido, antes do BCrypt. Os mapas são limitados a 10 mil chaves cada. Os limites reiniciam com o processo e o esgotamento da capacidade também resulta em 429. Ajustar limites com base no uso legítimo observado, especialmente conexões compartilhadas.
+Limites precisam ser positivos. Os limites públicos contam inclusive erros, antes de ler JSON/validar CSRF e autenticar sessão. Preflight não consome cota. O limite de login existente continua contando tentativas com payload válido, antes do BCrypt. Os mapas são limitados a 10 mil chaves cada. Os limites reiniciam com o processo e o esgotamento da capacidade também resulta em 429. Ajustar limites com base no uso legítimo observado, especialmente conexões compartilhadas.
 
 ## Build e Docker Hub — executar posteriormente na máquina de build
 
@@ -65,11 +78,11 @@ O Dockerfile também executa `clean verify` com Maven Wrapper no estágio de bui
 O smoke test usa a imagem local abaixo, cria um projeto Compose aleatório com porta/rede/volumes exclusivos e remove seus próprios recursos ao terminar. Não usa o banco local da IDE nem publica imagem. Exige Python 3 padrão e acesso autorizado ao Docker.
 
 ```bash
-docker build -t amigo-secreto-deploy-validation:local .
+docker build -t amigo-secreto-auth-validation:local .
 python3 deploy/validation/docker_smoke.py
 ```
 
-Os resultados, logs e backup de dados fictícios ficam em `target/validation`, ignorado pelo Git; o arquivo temporário de ambiente é removido. Na preparação, 29 verificações passaram, incluindo persistência e restauração. No Docker Snap local, a opção adicional `no-new-privileges` impediu executar binários e foi removida do Compose; foram mantidos usuário não root, capabilities removidas e filesystem somente leitura. Java recebe SIGTERM diretamente como PID 1, sem init externo.
+Os resultados, logs e backup de dados fictícios ficam em `target/validation`, ignorado pelo Git; o arquivo temporário de ambiente é removido. Os resultados atuais e o alcance do teste estão em target/validation e no relatório de autenticação; não confundir com os 29 checks históricos da preparação. No Docker Snap local, a opção adicional `no-new-privileges` impediu executar binários e foi removida do Compose; foram mantidos usuário não root, capabilities removidas e filesystem somente leitura. Java recebe SIGTERM diretamente como PID 1, sem init externo.
 
 ## Preparação futura da VPS
 
@@ -139,15 +152,15 @@ Condições de segurança:
 4. A aplicação usa uma `RemoteIpValve` do Tomcat com IPs literais exatos, substituindo a confiança padrão em redes privadas. `server.forward-headers-strategy=none` evita uma segunda interpretação automática. Headers RFC `Forwarded`, host e porta encaminhados não são usados. A cadeia XFF é percorrida da direita até o primeiro IP não confiável. Só o peer autorizado pode alterar IP/protocolo observados pelo Spring.
 5. Não ativar outro `ForwardedHeaderFilter` ou a estratégia `framework/native` por variável externa. Não publicar porta em `0.0.0.0` no host. Qualquer processo local com acesso à porta pode simular o Nginx; a estratégia pressupõe host confiável.
 
-O exemplo preserva `/api/v1/`, limita corpo a 32 KiB, mantém Authorization/CORS/Retry-After e define timeouts. Não adicionar CORS duplicado no Nginx. Respostas 413 do proxy podem ter corpo HTML: o frontend deve tolerar erros de infraestrutura.
+O exemplo preserva `/api/v1/`, limita corpo a 32 KiB, preserva Cookie/Set-Cookie, X-CSRF-TOKEN, Origin/CORS e Retry-After e define timeouts. Não adicionar CORS duplicado no Nginx. Respostas 413 do proxy podem ter corpo HTML: o frontend deve tolerar erros de infraestrutura.
 
 `/actuator/health` fica acessível pelo loopback e é negado a clientes externos no vhost. Demais caminhos Actuator, H2 e documentação são bloqueados pelo Nginx e não expostos pelo profile. Não há endpoints env, metrics, beans, threads, heapdump ou detalhes de saúde públicos. Confirmar esses bloqueios externamente depois da adaptação.
 
-## Firebase
+## Firebase e domínio do frontend
 
-Definir no Angular a URL base `https://api.amigosecreto.bossawebsolutions.com.br`, preservando `/api/v1` conforme o cliente. Registrar em `CORS_ORIGINS` todas e somente as origens de Hosting utilizadas (domínio padrão e/ou personalizado, se realmente usados). URLs de preview variáveis precisam ser autorizadas explicitamente; não usar wildcard. Não ativar cookies ou `withCredentials`.
+Manter API `https://api.amigosecreto.bossawebsolutions.com.br/api/v1`. Configurar futuramente domínio personalizado de frontend sob `bossawebsolutions.com.br` após aprovação, sem inventar o nome nesta tarefa. Autorizar em CORS somente origens HTTPS exatas realmente utilizadas. Domínios de preview cross-site não suportam autenticação com esta configuração; não adicionar wildcard.
 
-Métodos GET/POST/PUT/DELETE/OPTIONS e headers Authorization/Content-Type/Accept são aceitos; Location/Retry-After são expostos. Preservam-se DTOs, rotas, tokens e algoritmo. O frontend precisa tratar 429 também na criação, inscrição e consulta individual, pausando conforme `Retry-After`; não repetir POST automaticamente. Nomes/valores de payload não mudaram.
+A nova SPA precisa cadastro/login/meus grupos/resultado por grupo com cookies e CSRF. Consultar todos os DTOs e endpoints definitivos em FRONTEND_HANDOFF.md. Não publicar somente backend ou somente frontend incompatível. Os antigos links secretos deixam de funcionar; não foram criadas camadas de compatibilidade.
 
 ## Atualização e rollback
 
@@ -160,7 +173,7 @@ docker compose -p amigo-secreto-hml logs --tail=150 backend
 curl --fail http://127.0.0.1:<HOST_PORT>/actuator/health
 ```
 
-Para rollback, parar a versão com problema, voltar `IMAGE_TAG` à tag anterior e repetir pull/up **somente se o schema e o formato do H2 forem compatíveis**. Flyway não desfaz migrações. Se houve migração incompatível, restaurar backup anterior e usar a imagem/credenciais correspondentes. Isso perde gravações posteriores ao backup; planejar a janela de manutenção. Não editar migrações já aplicadas nem usar `flyway clean/repair` como solução de rollback.
+Para rollback, parar a versão com problema, voltar `IMAGE_TAG` à tag anterior e repetir pull/up **somente se o schema e o formato do H2 forem compatíveis**. Flyway não desfaz migrações. Se houve migração incompatível, restaurar backup anterior e usar a imagem/credenciais correspondentes. Isso perde gravações posteriores ao backup; planejar a janela de manutenção. A V1 desta versão foi remodelada com autorização e exige volume novo; fora desse cenário de reinício, não editar migrações aplicadas nem usar `flyway clean/repair` como solução de rollback.
 
 ## Backup consistente e restauração
 
@@ -219,6 +232,6 @@ Conferir dados conhecidos, migrações e login. Depois de adotar o volume novo, 
 
 ## Limites do MVP
 
-H2 não é replicado nem criptografado em repouso. Rate limit em memória não impede ataque distribuído, reinício de cota ou crescimento lento do disco. Não há identificação externa do participante; conhecer o UUID permite inscrições enquanto aberto, até 200 por grupo. Não há expiração automática de grupos/tokens ou limpeza de grupos. Monitorar espaço, CPU, memória e volume de cadastros; ajustar limites e avaliar medidas futuras se o alcance aumentar. Uma máquina comprometida pode ler banco, ambiente, tokens em trânsito interno e backups. HTTPS protege o tráfego externo, sem alterar essa fronteira de confiança.
+H2 não é replicado nem criptografado em repouso. Rate limit em memória não impede ataque distribuído, reinício de cota ou crescimento lento do disco. Participação exige conta e sessão. E-mail não é verificado: não comprova identidade/titularidade; conhecer o UUID permite que contas ingressem enquanto OPEN, até 200 por grupo. Não há recuperação de senha nesta versão. Sessões expiram em até 30 dias; não há expiração automática de grupos ou limpeza de grupos. Monitorar espaço, CPU, memória e volume de cadastros; ajustar limites e avaliar medidas futuras se o alcance aumentar. Uma máquina comprometida pode ler banco, ambiente, tokens em trânsito interno e backups. HTTPS protege o tráfego externo, sem alterar essa fronteira de confiança.
 
 Referências técnicas: [Tomcat RemoteIpValve](https://tomcat.apache.org/tomcat-10.1-doc/config/valve.html), [Spring Boot e proxies](https://docs.spring.io/spring-boot/3.5/how-to/webserver.html), [tags oficiais Eclipse Temurin](https://hub.docker.com/_/eclipse-temurin/tags?name=21).

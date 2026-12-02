@@ -1,14 +1,14 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Amigo Secreto API",
-    "description": "MVP local. Tokens opacos Bearer; credenciais de administrador e de participante são distintas.",
-    "version": "1.0.0"
+    "title": "Operação Noel API",
+    "description": "Contas por e-mail/senha; sessão revogável em cookie HttpOnly, Secure no container, SameSite=Lax, host-only, até 30 dias. Mutações exigem X-CSRF-TOKEN obtido em GET /api/v1/auth/csrf. Não há Bearer, chaves individuais ou senha por grupo. Publicação exige frontend HTTPS no mesmo site da API.",
+    "version": "2.0.0"
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:8080",
-      "description": "Generated server url"
+      "url": "/",
+      "description": "Origem da API; caminhos incluem /api/v1"
     }
   ],
   "paths": {
@@ -72,7 +72,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -82,7 +82,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -104,7 +104,7 @@
         },
         "security": [
           {
-            "adminBearer": []
+            "sessionCookie": []
           }
         ]
       },
@@ -113,7 +113,7 @@
           "Administração"
         ],
         "summary": "Atualizar informações do evento",
-        "description": "Substitui todos os campos editáveis; permitido também após o sorteio. Não altera senha ou resultados.",
+        "description": "Substitui todos os campos editáveis; permitido também após o sorteio. Não altera propriedade ou resultados.",
         "operationId": "update",
         "parameters": [
           {
@@ -178,7 +178,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -188,7 +188,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -208,7 +208,7 @@
             }
           },
           "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
             "content": {
               "application/json": {
                 "schema": {
@@ -240,7 +240,8 @@
         },
         "security": [
           {
-            "adminBearer": []
+            "sessionCookie": [],
+            "csrfHeader": []
           }
         ]
       }
@@ -248,10 +249,10 @@
     "/api/v1/groups": {
       "post": {
         "tags": [
-          "Grupos públicos"
+          "public-group-controller"
         ],
-        "summary": "Criar grupo",
-        "description": "Retorna o identificador público e os caminhos para participação e login; a senha não é retornada.",
+        "summary": "Criar grupo do usuário autenticado",
+        "description": "Participação opcional na mesma transação; não gera credenciais. participationPath é caminho da API, não URL de página.",
         "operationId": "create",
         "requestBody": {
           "content": {
@@ -264,8 +265,8 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "*/*": {
                 "schema": {
@@ -304,6 +305,36 @@
               }
             }
           },
+          "401": {
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "413": {
             "description": "Corpo acima de 32 KiB",
             "content": {
@@ -343,16 +374,22 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
       }
     },
     "/api/v1/groups/{groupId}/participants": {
       "post": {
         "tags": [
-          "Grupos públicos"
+          "public-group-controller"
         ],
-        "summary": "Participar do grupo",
-        "description": "Guarde o token retornado: ele só será mostrado nesta resposta. Limite de 200 participantes por grupo.",
+        "summary": "Inscrever usuário autenticado",
+        "description": "Uma participação por conta/grupo; somente OPEN; até 200 participantes.",
         "operationId": "join",
         "parameters": [
           {
@@ -381,139 +418,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ParticipantAccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Requisição ou campos inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Erro interno sem detalhes sensíveis",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "406": {
-            "description": "Formato de resposta não suportado; aceite application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Recurso não encontrado no grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Corpo acima de 32 KiB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Content-Type não suportado; use application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Limite de requisições por IP atingido",
-            "headers": {
-              "Retry-After": {
-                "description": "Segundos de espera conservadora; janela configurável, 900 por padrão",
-                "schema": {
-                  "type": "integer",
-                  "format": "int32"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/groups/{groupId}/admin/sessions": {
-      "post": {
-        "tags": [
-          "Grupos públicos"
-        ],
-        "summary": "Autenticar administrador",
-        "description": "10 tentativas por IP/grupo e 30 por IP a cada 15 minutos. Token válido por 8 horas por padrão.",
-        "operationId": "login",
-        "parameters": [
-          {
-            "name": "groupId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
+                  "$ref": "#/components/schemas/ParticipantResponse"
                 }
               }
             }
@@ -549,7 +454,37 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado no grupo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
             "content": {
               "application/json": {
                 "schema": {
@@ -597,7 +532,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
       }
     },
     "/api/v1/groups/{groupId}/admin/restrictions": {
@@ -663,7 +604,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -673,7 +614,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -695,7 +636,7 @@
         },
         "security": [
           {
-            "adminBearer": []
+            "sessionCookie": []
           }
         ]
       },
@@ -769,7 +710,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -779,7 +720,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -799,7 +740,7 @@
             }
           },
           "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
             "content": {
               "application/json": {
                 "schema": {
@@ -831,7 +772,727 @@
         },
         "security": [
           {
-            "adminBearer": []
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/groups/{groupId}/admin/draw": {
+      "post": {
+        "tags": [
+          "Administração"
+        ],
+        "summary": "Realizar sorteio",
+        "description": "Operação atômica; exige ao menos 3 participantes e combinação válida. Não retorna resultados individuais.",
+        "operationId": "draw",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado no grupo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima de 32 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "auth-controller"
+        ],
+        "summary": "Cadastrar conta e iniciar sessão",
+        "description": "E-mail não verificado. Cookie persistente HttpOnly; nenhuma credencial no JSON. Exige CSRF inclusive antes do login.",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima de 32 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type não suportado; use application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por IP atingido",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos de espera conservadora; janela configurável, 900 por padrão",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "csrfHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth-controller"
+        ],
+        "summary": "Revogar a sessão atual",
+        "description": "Exige CSRF; revoga no servidor e remove cookies. Não altera outras sessões/dispositivos.",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima de 32 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth-controller"
+        ],
+        "summary": "Autenticar e iniciar nova sessão",
+        "description": "Rotaciona sessão e CSRF. Erro genérico para e-mail/senha incorretos.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima de 32 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type não suportado; use application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por IP atingido",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos de espera conservadora; janela configurável, 900 por padrão",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "csrfHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/groups": {
+      "get": {
+        "tags": [
+          "individual-controller"
+        ],
+        "summary": "Listar meus grupos",
+        "description": "Arrays administered e participating; somente vínculos do usuário autenticado, sem histórico local ou listagem pública.",
+        "operationId": "mine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyGroupsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/groups/{groupId}": {
+      "get": {
+        "tags": [
+          "public-group-controller"
+        ],
+        "summary": "Consultar convite público",
+        "description": "Somente evento e contador; sem usuários, e-mails ou resultados. Quem conhece UUID pode ler endereço/local.",
+        "operationId": "get_1",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado no grupo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{groupId}/result": {
+      "get": {
+        "tags": [
+          "individual-controller"
+        ],
+        "summary": "Consultar meu resultado neste grupo",
+        "description": "Exige participação própria; organizador sem participação recebe 403. OPEN: recipient null; DRAWN: próprio destinatário sem ID ou e-mail.",
+        "operationId": "result",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndividualResultResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição ou campos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno sem detalhes sensíveis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Formato de resposta não suportado; aceite application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado no grupo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por IP atingido",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos de espera conservadora; janela configurável, 900 por padrão",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
           }
         ]
       }
@@ -900,7 +1561,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -910,7 +1571,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -932,407 +1593,26 @@
         },
         "security": [
           {
-            "adminBearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "Administração"
-        ],
-        "summary": "Adicionar participante",
-        "description": "O token retornado deve ser entregue privadamente ao participante. Somente antes do sorteio.",
-        "operationId": "add",
-        "parameters": [
-          {
-            "name": "groupId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ParticipantRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ParticipantAccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Requisição ou campos inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Erro interno sem detalhes sensíveis",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "406": {
-            "description": "Formato de resposta não suportado; aceite application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Credencial ausente, inválida ou expirada",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Sessão não pertence ao grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Recurso não encontrado no grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Corpo acima de 32 KiB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Content-Type não suportado; use application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "adminBearer": []
+            "sessionCookie": []
           }
         ]
       }
     },
-    "/api/v1/groups/{groupId}/admin/participants/{participantId}/token": {
-      "post": {
-        "tags": [
-          "Administração"
-        ],
-        "summary": "Reemitir token individual",
-        "description": "Invalida o token anterior. Somente antes do sorteio.",
-        "operationId": "rotate",
-        "parameters": [
-          {
-            "name": "groupId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "participantId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Requisição ou campos inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Erro interno sem detalhes sensíveis",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "406": {
-            "description": "Formato de resposta não suportado; aceite application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Credencial ausente, inválida ou expirada",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Sessão não pertence ao grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Recurso não encontrado no grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Corpo acima de 32 KiB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "adminBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/groups/{groupId}/admin/draw": {
-      "post": {
-        "tags": [
-          "Administração"
-        ],
-        "summary": "Realizar sorteio",
-        "description": "Operação atômica; exige ao menos 3 participantes e combinação válida. Não retorna resultados individuais.",
-        "operationId": "draw",
-        "parameters": [
-          {
-            "name": "groupId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Requisição ou campos inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Erro interno sem detalhes sensíveis",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "406": {
-            "description": "Formato de resposta não suportado; aceite application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Credencial ausente, inválida ou expirada",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Sessão não pertence ao grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Recurso não encontrado no grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Corpo acima de 32 KiB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "adminBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/me/result": {
+    "/api/v1/auth/me": {
       "get": {
         "tags": [
-          "individual-controller"
+          "auth-controller"
         ],
-        "summary": "Consultar exclusivamente o próprio resultado",
-        "description": "Antes do sorteio: status OPEN e recipient null. Após: DRAWN e destinatário estável. Use o token individual, nunca o administrativo.",
-        "operationId": "result",
+        "summary": "Consultar usuário e validar sessão",
+        "description": "401 para sessão ausente, expirada ou revogada.",
+        "operationId": "me",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/IndividualResultResponse"
+                  "$ref": "#/components/schemas/AuthResponse"
                 }
               }
             }
@@ -1368,7 +1648,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -1377,17 +1657,8 @@
               }
             }
           },
-          "429": {
-            "description": "Limite de requisições por IP atingido",
-            "headers": {
-              "Retry-After": {
-                "description": "Segundos de espera conservadora; janela configurável, 900 por padrão",
-                "schema": {
-                  "type": "integer",
-                  "format": "int32"
-                }
-              }
-            },
+          "403": {
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -1399,27 +1670,26 @@
         },
         "security": [
           {
-            "participantBearer": []
+            "sessionCookie": []
           }
         ]
       }
     },
-    "/api/v1/groups/{groupId}": {
+    "/api/v1/auth/csrf": {
       "get": {
         "tags": [
-          "Grupos públicos"
+          "auth-controller"
         ],
-        "summary": "Consultar evento público",
-        "description": "Não inclui lista de participantes, credenciais ou resultados.",
-        "operationId": "get_1",
+        "summary": "Obter proteção CSRF",
+        "description": "Cookie HttpOnly e token mascarado em JSON; enviar token somente no header X-CSRF-TOKEN de mutações. withCredentials obrigatório.",
+        "operationId": "csrf",
         "parameters": [
           {
-            "name": "groupId",
-            "in": "path",
+            "name": "token",
+            "in": "query",
             "required": true,
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/components/schemas/CsrfToken"
             }
           }
         ],
@@ -1429,7 +1699,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/GroupResponse"
+                  "$ref": "#/components/schemas/CsrfResponse"
                 }
               }
             }
@@ -1456,16 +1726,6 @@
           },
           "406": {
             "description": "Formato de resposta não suportado; aceite application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Recurso não encontrado no grupo",
             "content": {
               "application/json": {
                 "schema": {
@@ -1475,96 +1735,6 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/groups/{groupId}/admin/sessions/current": {
-      "delete": {
-        "tags": [
-          "Administração"
-        ],
-        "summary": "Encerrar sessão atual",
-        "operationId": "logout",
-        "parameters": [
-          {
-            "name": "groupId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Requisição ou campos inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Erro interno sem detalhes sensíveis",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "406": {
-            "description": "Formato de resposta não suportado; aceite application/json",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Credencial ausente, inválida ou expirada",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Sessão não pertence ao grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Recurso não encontrado no grupo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "adminBearer": []
-          }
-        ]
       }
     },
     "/api/v1/groups/{groupId}/admin/restrictions/{restrictionId}": {
@@ -1630,7 +1800,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -1640,7 +1810,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -1660,7 +1830,7 @@
             }
           },
           "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
             "content": {
               "application/json": {
                 "schema": {
@@ -1672,7 +1842,8 @@
         },
         "security": [
           {
-            "adminBearer": []
+            "sessionCookie": [],
+            "csrfHeader": []
           }
         ]
       }
@@ -1740,7 +1911,7 @@
             }
           },
           "401": {
-            "description": "Credencial ausente, inválida ou expirada",
+            "description": "Sessão ausente/expirada/revogada ou credenciais inválidas",
             "content": {
               "application/json": {
                 "schema": {
@@ -1750,7 +1921,7 @@
             }
           },
           "403": {
-            "description": "Sessão não pertence ao grupo",
+            "description": "Sem permissão, sem participação ou CSRF inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -1770,7 +1941,7 @@
             }
           },
           "409": {
-            "description": "Grupo sorteado, restrição duplicada, sorteio impossível, participantes insuficientes, limite ou conflito concorrente",
+            "description": "E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito",
             "content": {
               "application/json": {
                 "schema": {
@@ -1782,7 +1953,8 @@
         },
         "security": [
           {
-            "adminBearer": []
+            "sessionCookie": [],
+            "csrfHeader": []
           }
         ]
       }
@@ -1794,11 +1966,6 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 0
-          },
-          "organizerName": {
             "type": "string",
             "maxLength": 100,
             "minLength": 0
@@ -1838,7 +2005,9 @@
               "null"
             ],
             "description": "Valor mínimo opcional e positivo",
-            "exclusiveMinimum": 0.0
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01
           },
           "maxGiftAmount": {
             "type": [
@@ -1846,13 +2015,14 @@
               "null"
             ],
             "description": "Valor máximo opcional e positivo, não inferior ao mínimo",
-            "exclusiveMinimum": 0.0
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01
           }
         },
         "required": [
           "eventDate",
-          "name",
-          "organizerName"
+          "name"
         ]
       },
       "GroupResponse": {
@@ -1949,11 +2119,6 @@
             "maxLength": 100,
             "minLength": 0
           },
-          "organizerName": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 0
-          },
           "description": {
             "type": [
               "string",
@@ -1989,7 +2154,9 @@
               "null"
             ],
             "description": "Valor mínimo opcional, positivo, até duas casas decimais",
-            "exclusiveMinimum": 0.0
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01
           },
           "maxGiftAmount": {
             "type": [
@@ -1997,51 +2164,26 @@
               "null"
             ],
             "description": "Valor máximo opcional, positivo e não inferior ao mínimo, até duas casas decimais",
-            "exclusiveMinimum": 0.0
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01
           },
-          "adminPassword": {
-            "type": "string",
-            "format": "password",
-            "description": "Mínimo de 8 caracteres, maiúscula, minúscula, número e pontuação/símbolo; máximo de 72 bytes UTF-8",
-            "minLength": 8
-          },
-          "organizerParticipant": {
-            "description": "Omitido ou null: organizador não participa. Objeto válido: inscreve na mesma transação e retorna a chave individual somente nesta resposta",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ParticipantRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "adminPassword",
-          "eventDate",
-          "name",
-          "organizerName"
-        ]
-      },
-      "ParticipantRequest": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 0
+          "participate": {
+            "type": "boolean",
+            "description": "Padrão false: somente organiza"
           },
           "giftSuggestions": {
             "type": [
               "string",
               "null"
             ],
+            "description": "Sugestões próprias; somente quando participate=true",
             "maxLength": 2000,
             "minLength": 0
           }
         },
         "required": [
+          "eventDate",
           "name"
         ]
       },
@@ -2054,14 +2196,10 @@
           "participationPath": {
             "type": "string"
           },
-          "adminLoginPath": {
-            "type": "string"
-          },
           "organizerParticipant": {
-            "description": "Acesso individual do organizador, apenas quando solicitado; não é uma sessão administrativa",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ParticipantAccessResponse"
+                "$ref": "#/components/schemas/ParticipantResponse"
               },
               {
                 "type": "null"
@@ -2070,25 +2208,9 @@
           }
         },
         "required": [
-          "adminLoginPath",
           "group",
           "organizerParticipant",
           "participationPath"
-        ]
-      },
-      "ParticipantAccessResponse": {
-        "type": "object",
-        "properties": {
-          "participant": {
-            "$ref": "#/components/schemas/ParticipantResponse"
-          },
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "participant",
-          "token"
         ]
       },
       "ParticipantResponse": {
@@ -2119,39 +2241,18 @@
           "name"
         ]
       },
-      "LoginRequest": {
+      "ParticipantRequest": {
         "type": "object",
         "properties": {
-          "password": {
-            "type": "string",
-            "format": "password",
-            "description": "Senha cadastrada, sem exigir a nova complexidade; até 72 bytes UTF-8, sem normalizar ou aparar",
-            "minLength": 1
+          "giftSuggestions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "minLength": 0
           }
-        },
-        "required": [
-          "password"
-        ]
-      },
-      "SessionResponse": {
-        "type": "object",
-        "properties": {
-          "accessToken": {
-            "type": "string"
-          },
-          "tokenType": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "accessToken",
-          "expiresAt",
-          "tokenType"
-        ]
+        }
       },
       "RestrictionRequest": {
         "type": "object",
@@ -2194,15 +2295,118 @@
           "targetId"
         ]
       },
-      "TokenResponse": {
+      "RegisterRequest": {
         "type": "object",
         "properties": {
-          "token": {
-            "type": "string"
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "minLength": 0
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          },
+          "passwordConfirmation": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
           }
         },
         "required": [
-          "token"
+          "email",
+          "name",
+          "password",
+          "passwordConfirmation"
+        ]
+      },
+      "AuthResponse": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "user"
+        ]
+      },
+      "UserResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "createdAt",
+          "email",
+          "id",
+          "name"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "minLength": 0
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "MyGroupsResponse": {
+        "type": "object",
+        "properties": {
+          "administered": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupResponse"
+            }
+          },
+          "participating": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupResponse"
+            }
+          }
+        },
+        "required": [
+          "administered",
+          "participating"
         ]
       },
       "IndividualResultResponse": {
@@ -2253,6 +2457,35 @@
           "name"
         ]
       },
+      "CsrfToken": {
+        "type": "object",
+        "properties": {
+          "parameterName": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "headerName": {
+            "type": "string"
+          }
+        }
+      },
+      "CsrfResponse": {
+        "type": "object",
+        "properties": {
+          "headerName": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "headerName",
+          "token"
+        ]
+      },
       "ApiError": {
         "properties": {
           "timestamp": {
@@ -2289,15 +2522,17 @@
       }
     },
     "securitySchemes": {
-      "adminBearer": {
-        "type": "http",
-        "description": "Token da sessão administrativa do grupo",
-        "scheme": "bearer"
+      "sessionCookie": {
+        "type": "apiKey",
+        "description": "Cookie gerenciado pelo navegador; não ler nem armazenar em JavaScript. Nome local noel-session; container __Host-noel-session.",
+        "name": "noel-session",
+        "in": "cookie"
       },
-      "participantBearer": {
-        "type": "http",
-        "description": "Token individual do participante",
-        "scheme": "bearer"
+      "csrfHeader": {
+        "type": "apiKey",
+        "description": "Token mascarado em memória, obtido via GET /auth/csrf com credentials. Exige também cookie CSRF HttpOnly correspondente.",
+        "name": "X-CSRF-TOKEN",
+        "in": "header"
       }
     }
   }

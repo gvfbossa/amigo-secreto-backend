@@ -21,9 +21,10 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
         String path=UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         Operation operation=null;
         if("POST".equals(request.getMethod())) {
-            if(path.equals("/api/v1/groups")) operation=Operation.CREATE;
+            if(path.equals("/api/v1/auth/register")) operation=Operation.REGISTER;
+            else if(path.equals("/api/v1/groups")) operation=Operation.CREATE;
             else if(path.matches("/api/v1/groups/[^/]+/participants")) operation=Operation.JOIN;
-        } else if("GET".equals(request.getMethod()) && path.equals("/api/v1/me/result")) operation=Operation.RESULT;
+        } else if("GET".equals(request.getMethod()) && path.matches("/api/v1/groups/[^/]+/result")) operation=Operation.RESULT;
         if(operation!=null && !limiter.allow(operation,request.getRemoteAddr())) {
             response.setStatus(429); response.setContentType("application/json");
             response.setHeader("Retry-After",Long.toString(limiter.retrySeconds()));

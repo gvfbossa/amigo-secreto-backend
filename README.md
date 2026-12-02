@@ -1,167 +1,93 @@
-# Amigo Secreto — backend
+# Operação Noel — backend
 
-MVP REST em Java 21, Spring Boot 3.5.16, Maven, JPA, Spring Security, Bean Validation, H2 em arquivo e Swagger. Sem frontend ou serviços externos.
+API Java 21 / Spring Boot 3.5.16, Maven Wrapper, Spring Security, Validation, JPA/Hibernate, Flyway e H2. Uma conta por usuário (nome, e-mail e senha) administra e participa de vários grupos. Sem serviços externos ou perfil global de administrador.
 
-## Melhorias MEL e compatibilidade
+## Versão de autenticação por conta
 
-Foram implementados valores opcionais e independentes `minGiftAmount`/`maxGiftAmount`, endereço livre `address` (até 1000 caracteres), nova política de senha administrativa e participação opcional do organizador na criação. `giftAmount` foi removido e é rejeitado como campo desconhecido. Valores devem ser positivos, ter até duas casas decimais e não ultrapassar `9999999999.99`; máximo não pode ser menor que mínimo.
+O modelo anterior foi removido: não há senha administrativa por grupo, Bearer, chaves individuais, reemissão, links secretos ou participantes sem conta. O frontend publicado anterior é **incompatível**; sua adaptação e a publicação coordenada são tarefas posteriores.
 
-**Decisão de desenvolvimento autorizada:** a V1 foi remodelada, sem V2 e sem conversão do valor antigo. Esta versão exige base nova. Banco com a V1 anterior será recusado por checksum; não executar `repair` para mascarar a incompatibilidade. Nenhum banco real foi limpo. O frontend anterior precisa ser atualizado em conjunto; consultar o handoff e o relatório local `RELATORIO_IMPLEMENTACAO_MELHORIAS_BACKEND.md`.
+Somente a V1 foi remodelada, conforme autorização. **É necessária base nova**; bancos anteriores falham por checksum e não são alterados. Não executar Flyway repair, baseline ou clean. Esta implementação não apaga nenhum banco persistente/publicado.
 
-`organizerParticipant` omitido ou null não inscreve o organizador. Para participar, enviar objeto com `name` e `giftSuggestions` opcional. A resposta contém `organizerParticipant: {participant, token}` nesse caso; a chave é individual e não substitui login administrativo. A criação é transacional.
+## Desenvolvimento
 
-## Homologação e publicação
-
-Backend preparado para Firebase Hosting → Nginx/HTTPS existente → container Java 21 com H2 persistente. Consulte [GUIA_PUBLICACAO_BACKEND.md](GUIA_PUBLICACAO_BACKEND.md) para build, Docker Hub, Compose, CORS, IP real, backup/restauração e rollback; os resultados estão em [RELATORIO_PREPARACAO_DEPLOY_BACKEND.md](RELATORIO_PREPARACAO_DEPLOY_BACKEND.md).
-
-- [Dockerfile](Dockerfile): build em duas etapas com Wrapper/testes, JRE 21 e usuário 10001.
-- [docker-compose.yml](docker-compose.yml): imagem pronta, porta configurável somente no loopback, volume `/app/data`, healthcheck e logs com rotação.
-- [.env.example](.env.example): preencher variáveis obrigatórias; arquivos `.env` reais são ignorados.
-- [Referência Nginx](deploy/nginx/amigo-secreto.conf.example): adaptar ao vhost e Certbot existentes.
-
-Sem profile explícito, a IDE mantém a configuração local abaixo. O profile `container` escuta em `0.0.0.0:8080`, desabilita Swagger/OpenAPI e exige CORS HTTPS/proxies explícitos e credenciais H2. O profile `test` usa H2 em memória. Configurações comuns permanecem em `application.yml`.
-
-O endpoint `GET /actuator/health` retorna somente status e verifica o banco; bloquear acesso externo no Nginx. Não são expostos outros endpoints Actuator. Não executar duas instâncias contra o mesmo H2.
-
-## Pré-requisitos
-
-- JDK 21 com `JAVA_HOME`/`PATH` configurado.
-- Acesso à internet na primeira execução para baixar o Maven 3.9.11 e as dependências. Maven instalado é opcional: o Wrapper está incluído.
-- Porta 8080 disponível. Execute os comandos a partir da raiz deste projeto.
-
-## Executar
-
-Linux/macOS:
+Requisitos: JDK 21, porta local livre e internet no primeiro download do Wrapper/dependências.
 
 ```bash
 ./mvnw spring-boot:run
-```
-
-Windows (PowerShell):
-
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-O servidor escuta em `http://127.0.0.1:8080`. Encerre com `Ctrl+C` para fechamento normal do banco.
-
-```bash
-./mvnw test
-./mvnw clean verify
+./mvnw -B -ntp clean verify
 java -jar target/amigo-secreto-1.0.0.jar
 ```
 
-`test` executa os testes; `clean verify` executa testes e gera o JAR executável. O perfil `test` usa H2 em memória, sem tocar em `data/`.
-
-## Banco e documentação
-
-- Banco padrão: `data/amigo-secreto.mv.db`, relativo ao diretório de execução. Sobrevive à reinicialização.
-- Migração versionada: `src/main/resources/db/migration/V1__initial_schema.sql` (Flyway); Hibernate apenas valida o schema.
-- Console H2 desabilitado. Rode uma instância por arquivo de banco.
-- Swagger: <http://127.0.0.1:8080/swagger-ui/index.html>.
-- OpenAPI ao vivo: <http://127.0.0.1:8080/v3/api-docs>.
-- Contrato exportado: [openapi.json](openapi.json).
-- Integração Angular: [FRONTEND_HANDOFF.md](FRONTEND_HANDOFF.md).
-- Implementação, evidências e limitações: [RELATORIO_IMPLEMENTACAO.md](RELATORIO_IMPLEMENTACAO.md).
-
-Para atualizar o contrato com a aplicação em execução:
+Por padrão: `127.0.0.1:8080`, H2 em `./data/amigo-secreto`, Hibernate `validate`, console H2 desabilitado. Não executar contra um arquivo com schema anterior. Para testar sem tocar no banco local existente:
 
 ```bash
-curl --fail http://127.0.0.1:8080/v3/api-docs -o openapi.json
+DB_URL='jdbc:h2:mem:noel-development;DB_CLOSE_DELAY=-1' ./mvnw spring-boot:run
 ```
 
-## Configurações
+O profile `test` usa H2 em memória e cotas maiores; `container` usa `0.0.0.0:8080`, `/app/data`, cookies Secure, origens HTTPS/proxies explícitos e desabilita Swagger/OpenAPI. As configurações comuns ficam em `application.yml`. `local` não tem arquivo separado: usa os padrões locais.
 
-| Variável | Padrão | Efeito |
+Resultados desta entrega: [relatório local de autenticação](RELATORIO_REFACTOR_AUTENTICACAO_BACKEND.md), ignorado pelo Git.
+
+Documentação local: `/swagger-ui/index.html` e `/v3/api-docs`. Contrato exportado: [openapi.json](openapi.json). Fluxos e exemplos completos: [FRONTEND_HANDOFF.md](FRONTEND_HANDOFF.md). Operação futura: [GUIA_PUBLICACAO_BACKEND.md](GUIA_PUBLICACAO_BACKEND.md).
+
+## Endpoints
+
+Todos começam por `/api/v1`. JSON, sem autenticação por query/path/header Authorization.
+
+| Método | Caminho | Acesso |
 | --- | --- | --- |
-| `SERVER_PORT` | `8080` | Porta HTTP |
-| `SERVER_ADDRESS` | `127.0.0.1` | Interface de escuta local |
-| `DB_URL` | `jdbc:h2:file:./data/amigo-secreto;DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=10000` | Banco H2 em arquivo |
-| `DB_USERNAME` | `sa` | Usuário do banco |
-| `DB_PASSWORD` | vazio | Senha do banco local |
-| `CORS_ORIGINS` | `http://localhost:4200,http://127.0.0.1:4200` | Origens exatas, separadas por vírgula |
-| `ADMIN_SESSION_HOURS` | `8` | Validade da sessão, entre 1 e 168 horas |
-| `LOGIN_MAX_ATTEMPTS` | `10` | Tentativas por IP/grupo em uma janela; limite por IP é o triplo |
-| `LOGIN_WINDOW_SECONDS` | `900` | Janela de login, em segundos, positiva |
+| GET | `/auth/csrf` | Público; obter CSRF |
+| POST | `/auth/register` | Público com CSRF; cadastra e autentica |
+| POST | `/auth/login` | Público com CSRF; autentica |
+| GET | `/auth/me` | Conta; valida sessão e consulta usuário |
+| POST | `/auth/logout` | Conta com CSRF; revoga sessão atual |
+| POST | `/groups` | Conta; cria grupo próprio |
+| GET | `/groups/{groupId}` | Convite público |
+| POST | `/groups/{groupId}/participants` | Conta; inscreve a si mesmo |
+| GET | `/me/groups` | Conta; arrays administered/participating |
+| GET / PUT | `/groups/{groupId}/admin` | Proprietário |
+| GET | `/groups/{groupId}/admin/participants` | Proprietário |
+| DELETE | `/groups/{groupId}/admin/participants/{participantId}` | Proprietário, OPEN |
+| GET / POST | `/groups/{groupId}/admin/restrictions` | Proprietário; mutação OPEN |
+| DELETE | `/groups/{groupId}/admin/restrictions/{restrictionId}` | Proprietário, OPEN |
+| POST | `/groups/{groupId}/admin/draw` | Proprietário, OPEN |
+| GET | `/groups/{groupId}/result` | Própria participação |
 
-As variáveis adicionais do ambiente publicado estão detalhadas no guia e no `.env.example`: `DOCKER_IMAGE`, `IMAGE_TAG`, `HOST_PORT`, `SPRING_PROFILES_ACTIVE`, `TRUSTED_PROXY_IPS`, `PUBLIC_RATE_WINDOW_SECONDS`, `GROUP_CREATE_LIMIT`, `PARTICIPANT_JOIN_LIMIT`, `INDIVIDUAL_RESULT_LIMIT` e `JAVA_TOOL_OPTIONS`. O rate limit público padrão por IP em 900 segundos é de 20 criações, 240 inscrições e 600 consultas individuais, além dos limites de login existentes. Erros 429 preservam `ApiError` e expõem `Retry-After` ao frontend. Os novos limites também se aplicam localmente; o profile `test` aumenta cotas para a suíte.
+Toda mutação exige o header `X-CSRF-TOKEN` e o cookie CSRF correspondente, inclusive cadastro/login. Grupo/participação são identificados pela sessão; não enviar nome/ID de organizador ou participante. Somente restrições/remoção usam IDs administrativos, validados no grupo.
 
-Não habilite logs de corpo HTTP, parâmetros, SQL com valores ou DEBUG de autenticação. O limite de corpo JSON é 32 KiB. Grupos aceitam até 200 participantes.
+## Sessão e publicação
 
-## Utilização básica
+Sessão opaca aleatória de 256 bits; somente SHA-256 persistido. BCrypt custo 12 para senhas. Cookie de autenticação **HttpOnly, host-only, Path=/, SameSite=Lax**, Secure no container, prefixo `__Host-`, Max-Age até 30 dias. Expiração absoluta no servidor; sem renovação silenciosa. Login/cadastro geram nova sessão, revogam a anterior daquele navegador e rotacionam CSRF. Logout revoga a sessão atual; outros dispositivos podem ter sessões independentes da mesma conta. Não usa JSESSIONID ou JWT.
 
-Todas as chamadas abaixo usam JSON. Troque os valores em maiúsculas pelas credenciais recebidas. As datas de exemplo são futuras: use a data real do seu evento.
+CORS permite credenciais somente nas origens exatas configuradas. A SPA deve usar `withCredentials: true` apenas na API, obter CSRF de `GET /auth/csrf` em JSON, mantê-lo em memória e reenviá-lo no header das mutações. O token mascarado evita repetição do segredo CSRF em respostas comprimidas. Cookies CSRF são HttpOnly e não autenticam. Não guardar credenciais no localStorage/sessionStorage ou URLs. Não configurar logs de corpos/headers Cookie/Set-Cookie, senhas, SQL com valores ou DEBUG de autenticação.
 
-Criar grupo (a senha deve ter no mínimo 8 caracteres, maiúscula, minúscula, número e pontuação/símbolo, até 72 bytes UTF-8):
+**Requisito de publicação:** frontend e API devem estar sob HTTPS no mesmo site (`bossawebsolutions.com.br`), em origens distintas se necessário. O nome do domínio personalizado ainda será aprovado. Os atuais `https://amigo-secreto-fde61.web.app` e `https://api.amigosecreto.bossawebsolutions.com.br` são cross-site: esta configuração Lax não autentica essa combinação. SameSite=None não resolve bloqueios de terceiros no Safari/outros navegadores e não é usado como alternativa improvisada. DNS/Firebase/Nginx não foram alterados. Não publicar este backend isoladamente.
 
-```bash
-curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/groups \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Equipe BWS","organizerName":"Ana","description":"Confraternização","eventDate":"2100-12-20","location":"Salão","address":"Rua Exemplo, 10 — salão","minGiftAmount":50.00,"maxGiftAmount":100.00,"adminPassword":"Uma-frase-secreta-123"}'
-```
+## Regras preservadas
 
-A resposta contém `group.id`, `participationPath`, `adminLoginPath` e `organizerParticipant` (null por padrão). Guarde o ID e a senha. Não há listagem global de grupos, recuperação da senha ou conta de usuário.
+Até 200 participantes, mínimo 3 para sorteio único; estados OPEN/DRAWN; restrições direcionais, sem autosorteio e sem destinatários repetidos. Sorteio impossível não grava resultados. Após DRAWN, composição/restrições/sorteio congelam; detalhes do evento continuam editáveis. Organizador só entra no sorteio se também participar. Nomes vêm da conta; homônimos continuam possíveis entre contas distintas. Proprietário nunca recebe resultados de outros participantes.
 
-Consultar evento público:
+`minGiftAmount`/`maxGiftAmount` são independentes e opcionais, positivos até `9999999999.99`, duas casas, máximo ≥ mínimo. Endereço livre opcional de até 1000 unidades UTF-16, local 250, descrição/sugestões 2000, nomes 100. Data civil hoje/futuro. PUT substitui os opcionais: reenviar os que devem permanecer. Local/endereço são públicos para quem conhece o UUID do convite. Campos desconhecidos são rejeitados.
 
-```bash
-curl --fail-with-body http://127.0.0.1:8080/api/v1/groups/GROUP_ID
-```
+E-mail: strip nas extremidades, minúsculas com Locale.ROOT, até 254 unidades UTF-16; sem remover pontos/plus ou inferir provedor. Unicidade no banco inclusive em concorrência. E-mail **não é verificado**. Senha: oito pontos de código, maiúscula, minúscula, dígito Unicode e pontuação/símbolo; Unicode bem formado e até 72 bytes UTF-8, sem trim/normalização/truncamento. Confirmação idêntica obrigatória no cadastro. Não há confirmação de e-mail, recuperação/troca de senha, alteração de perfil, telefone, mensageria, exclusão de grupo, reabertura ou novo sorteio.
 
-Participar (repita com pelo menos três pessoas diferentes):
+## Configuração e operação
 
-```bash
-curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/groups/GROUP_ID/participants \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Bruna","giftSuggestions":"Livros e chocolate"}'
-```
+| Variável | Padrão local | Finalidade |
+| --- | --- | --- |
+| `SERVER_ADDRESS`, `SERVER_PORT` | `127.0.0.1`, `8080` | Escuta local |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | H2 em `./data`, `sa`, vazio | Banco local; container usa volume/credenciais externas |
+| `CORS_ORIGINS` | localhost:4200 e 127.0.0.1:4200 (HTTP) | Origens exatas; container exige HTTPS |
+| `TRUSTED_PROXY_IPS` | vazio | IPs literais autorizados; obrigatório no container |
+| `SESSION_DAYS` | `30` | Expiração absoluta, de 1 a 30 dias |
+| `COOKIE_SECURE` | `false` | Somente HTTP local; container fixa true e rejeita false |
+| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_SECONDS` | `10`, `900` | Por e-mail/IP; teto por IP = triplo |
+| `PUBLIC_RATE_WINDOW_SECONDS` | `900` | Janela de cotas por IP/operação |
+| `ACCOUNT_REGISTER_LIMIT` | `30` | Cadastros/IP/janela |
+| `GROUP_CREATE_LIMIT`, `PARTICIPANT_JOIN_LIMIT`, `INDIVIDUAL_RESULT_LIMIT` | `20`, `240`, `600` | Criação, inscrição, resultado por IP |
 
-Guarde o `token` individual em local privado. Ele só aparece no cadastro ou na reemissão administrativa antes do sorteio. Quem o possui consulta esse resultado.
+Limites em memória, contagem inclui falhas, bounded em 10 mil chaves por limitador e reinicia com o processo; preflight não consome cota. Cadastro conta antes da validação; login conta payloads válidos antes de BCrypt e não distingue existência da conta. Login não bloqueia globalmente a conta por ataques originados de outro IP. Ajustar cotas para conexões compartilhadas; não há defesa distribuída ou limpeza automática de grupos.
 
-Login administrativo:
+[Dockerfile](Dockerfile) multi-stage Temurin 21, Wrapper com testes, JRE/curl e UID10001. [Compose](docker-compose.yml) consome imagem pronta, porta exclusivamente `127.0.0.1:${HOST_PORT}:8080`, volume H2, limites/logs/healthcheck. [Ambiente exemplo](.env.example) sem segredos. Proxy/IP real mantidos com confiança explícita; Nginx deve sobrescrever forwarded headers. `GET /actuator/health` retorna só UP/DOWN e verifica DB; restringir externamente. Uma instância H2; backup offline, restauração e rollback compatível no guia.
 
-```bash
-curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/groups/GROUP_ID/admin/sessions \
-  -H 'Content-Type: application/json' \
-  -d '{"password":"Uma-frase-secreta-123"}'
-```
-
-Use o `accessToken` administrativo, que é diferente do token individual:
-
-```bash
-curl --fail-with-body http://127.0.0.1:8080/api/v1/groups/GROUP_ID/admin/participants \
-  -H 'Authorization: Bearer ADMIN_TOKEN'
-
-curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/groups/GROUP_ID/admin/restrictions \
-  -H 'Authorization: Bearer ADMIN_TOKEN' -H 'Content-Type: application/json' \
-  -d '{"sourceId":1,"targetId":2}'
-
-curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/groups/GROUP_ID/admin/draw \
-  -H 'Authorization: Bearer ADMIN_TOKEN'
-```
-
-A restrição `1 → 2` não implica `2 → 1`. O sorteio retorna apenas os dados do grupo. Se as restrições forem impossíveis, o estado continua `OPEN`.
-
-Consulta privada:
-
-```bash
-curl --fail-with-body http://127.0.0.1:8080/api/v1/me/result \
-  -H 'Authorization: Bearer PARTICIPANT_TOKEN'
-```
-
-Antes do sorteio: `status: "OPEN"`, `recipient: null`. Depois: `status: "DRAWN"` e o nome/sugestões da pessoa sorteada. O mesmo token sempre consulta o mesmo participante. O backend recebe tokens somente no header Bearer. Para MEL-007, o frontend pode gerar um link secreto com fragmento, capturando/removendo o fragmento antes de usar Bearer. Nunca enviar chave por query/path. Não há telefone ou integração de mensageria no backend.
-
-## Decisões e limites de segurança
-
-Senhas usam BCrypt com custo 12 e limite de 72 bytes UTF-8, sem truncar, aparar ou normalizar. Novas senhas exigem 8 pontos de código, maiúscula, minúscula, número e pontuação/símbolo; o login aceita senhas legadas sem a nova complexidade. Tokens opacos de 256 bits usam `SecureRandom`; somente SHA-256 dos tokens é persistido. Sessões administrativas têm validade e logout; tokens individuais não expiram e só podem ser reemitidos antes do sorteio. Nenhum endpoint administrativo revela resultados ou lista tokens. O organizador que também participa precisa do próprio token individual.
-
-O ID público funciona como convite: quem o conhece pode consultar o evento e ingressar enquanto aberto. Não existe comprovação de identidade; nomes repetidos e múltiplas inscrições são possíveis, cabendo ao organizador conferir a lista. A adição administrativa entrega o token ao organizador para repasse privado; ele deve ser tratado como segredo.
-
-O limitador de login é local à instância, reinicia com o processo e conta também logins válidos. Usa o IP da conexão no ambiente local e o IP resolvido pelo proxy explicitamente autorizado no profile `container`; usuários atrás de um mesmo IP compartilham limites. Não existe proteção distribuída contra abuso dos cadastros públicos. CORS não substitui autenticação. CSRF está desabilitado porque a API usa Bearer explícito, sem cookies/sessão HTTP.
-
-A execução de desenvolvimento usa HTTP e loopback. Para homologação, o profile `container` pressupõe HTTPS terminado no Nginx e acesso à porta do backend somente pelo loopback do host. Arquivos H2 não são criptografados; quem acessa o banco ou a máquina pode ler os resultados. A privacidade é garantida na API, não contra o operador da máquina, participantes que compartilhem tokens ou inferências com poucos participantes. Faça backup do banco somente com a aplicação parada e proteja o arquivo. As informações do evento continuam editáveis após o sorteio; participantes, restrições e resultados ficam congelados.
-
-Compatibilidade de versões: [Spring Boot 3.5](https://docs.spring.io/spring-boot/3.5/system-requirements.html) e [matriz oficial Springdoc](https://springdoc.org/v2/).
-
-
-SQL em PostgreSQL 16 local já instalado pode ser validado com `python3 deploy/validation/postgres_schema_smoke.py`. O script cria/remove um cluster temporário sem TCP. Não muda o runtime H2 nem testa a aplicação/Flyway em PostgreSQL. Os testes Maven cobrem Flyway/Hibernate em H2, instalação nova, reinicialização e recusa segura da V1 antiga.
+O banco/backups não são criptografados pela aplicação; operadores da máquina podem ler dados/resultados. Sem verificação de e-mail não existe comprovação de titularidade/identidade, e uma conta perdida não tem recuperação nesta versão. Revisar esses limites com os usuários antes de disponibilizar.

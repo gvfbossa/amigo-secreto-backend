@@ -1,332 +1,197 @@
 package br.com.bws.amigosecreto;
 
-import br.com.bws.amigosecreto.application.dto.ApiDtos.*;
+import br.com.bws.amigosecreto.application.service.GroupService;
 import br.com.bws.amigosecreto.application.exception.BusinessException;
-import br.com.bws.amigosecreto.application.service.*;
-import br.com.bws.amigosecreto.domain.entity.GroupStatus;
+import br.com.bws.amigosecreto.domain.entity.*;
 import br.com.bws.amigosecreto.domain.repository.*;
 import com.fasterxml.jackson.databind.*;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.*;
-import org.springframework.test.web.servlet.*;
-import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
+@SpringBootTest @AutoConfigureMockMvc(print=org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE) @ActiveProfiles("test")
 @TestConstructor(autowireMode=TestConstructor.AutowireMode.ALL)
-class BackendIntegrationTest {
-    private final MockMvc mvc;
-    private final ObjectMapper json;
-    private final GroupService groups;
-    private final GroupRepository groupRepository;
-    private final ParticipantRepository participantRepository;
-    private final ResultRepository resultRepository;
-    private final SessionRepository sessionRepository;
-    private final TokenService tokens;
-    BackendIntegrationTest(MockMvc mvc,ObjectMapper json,GroupService groups,GroupRepository groupRepository,
-                           ParticipantRepository participantRepository,ResultRepository resultRepository,
-                           SessionRepository sessionRepository,TokenService tokens) {
-        this.mvc=mvc; this.json=json; this.groups=groups; this.groupRepository=groupRepository;
-        this.participantRepository=participantRepository; this.resultRepository=resultRepository;
-        this.sessionRepository=sessionRepository; this.tokens=tokens;
+class BackendIntegrationTest extends ApiTestSupport {
+    private final GroupService service;
+    private final GroupRepository groups;
+    private final ParticipantRepository participants;
+    private final ResultRepository results;
+    private final UserRepository users;
+    BackendIntegrationTest(org.springframework.test.web.servlet.MockMvc mvc,ObjectMapper json,GroupService service,
+            GroupRepository groups,ParticipantRepository participants,ResultRepository results,UserRepository users) {
+        super(mvc,json); this.service=service; this.groups=groups; this.participants=participants; this.results=results; this.users=users;
     }
-    private record Group(UUID id,String admin) {}
-    private record Person(long id,String name,String token) {}
-    private Map<String,Object> event() {
-        return Map.of("name","Equipe BWS","organizerName","Ana","description","Confraternização",
-                "eventDate",LocalDate.now().plusDays(30).toString(),"location","Salão","minGiftAmount",100.00);
+    private String admin(String id) { return "/api/v1/groups/"+id+"/admin"; }
+    private String result(String id) { return "/api/v1/groups/"+id+"/result"; }
+    private long restrict(String id,Account owner,long source,long target) throws Exception {
+        return body(mvc.perform(payload(post(admin(id)+"/restrictions"),owner.secret(),Map.of("sourceId",source,"targetId",target)))
+                .andExpect(status().isCreated()).andReturn()).path("id").asLong();
     }
-    private Group createGroup() throws Exception {
-        Map<String,Object> input=new HashMap<>(event()); input.put("adminPassword","Segredo-Forte-123");
-        JsonNode created=body(mvc.perform(post("/api/v1/groups").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
-                .andExpect(status().isCreated()).andExpect(header().exists("Location")).andReturn());
-        UUID id=UUID.fromString(created.path("group").path("id").asText());
-        JsonNode session=body(mvc.perform(post("/api/v1/groups/"+id+"/admin/sessions").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"password\":\"Segredo-Forte-123\"}"))
-                .andExpect(status().isCreated()).andReturn());
-        return new Group(id,session.path("accessToken").asText());
+    private void draw(String id,Account owner) throws Exception {
+        mvc.perform(request(post(admin(id)+"/draw"),owner.secret())).andExpect(status().isOk()).andExpect(jsonPath("status").value("DRAWN"));
     }
-    private String adminPath(Group g) { return "/api/v1/groups/"+g.id()+"/admin"; }
-    private Person join(Group g,String name) throws Exception {
-        JsonNode node=body(mvc.perform(post("/api/v1/groups/"+g.id()+"/participants").contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("name",name,"giftSuggestions","Livro de "+name))))
-                .andExpect(status().isCreated()).andReturn());
-        return new Person(node.path("participant").path("id").asLong(),name,node.path("token").asText());
-    }
-    private void restriction(Group g,Person source,Person target) throws Exception {
-        mvc.perform(post(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",source.id(),"targetId",target.id()))))
-                .andExpect(status().isCreated());
-    }
-    private void draw(Group g) throws Exception {
-        mvc.perform(post(adminPath(g)+"/draw").header("Authorization","Bearer "+g.admin()))
-                .andExpect(status().isOk()).andExpect(jsonPath("status").value("DRAWN"));
-    }
-    private JsonNode individual(Person p) throws Exception {
-        return body(mvc.perform(get("/api/v1/me/result").header("Authorization","Bearer "+p.token()))
-                .andExpect(status().isOk()).andExpect(header().string("Cache-Control",org.hamcrest.Matchers.containsString("no-store"))).andReturn());
-    }
-    private JsonNode body(MvcResult result) throws Exception { return json.readTree(result.getResponse().getContentAsByteArray()); }
-
-    @Test void createsGroupAndPersistsOnlyPasswordHash() throws Exception {
-        Group g=createGroup();
-        var saved=groupRepository.findById(g.id()).orElseThrow();
-        assertThat(saved.getPasswordHash()).startsWith("$2a$12$").doesNotContain("Segredo");
-        mvc.perform(get("/api/v1/groups/"+g.id())).andExpect(status().isOk())
-                .andExpect(jsonPath("status").value("OPEN")).andExpect(jsonPath("participantCount").value(0))
-                .andExpect(jsonPath("passwordHash").doesNotExist()).andExpect(jsonPath("adminPassword").doesNotExist());
-    }
-    @Test void rejectsInvalidInputAndUnknownFieldsWithoutEchoingSecrets() throws Exception {
-        mvc.perform(post("/api/v1/groups").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("code").value("VALIDATION_ERROR"))
-                .andExpect(jsonPath("errors").isArray());
-        Map<String,Object> input=new HashMap<>(event()); input.put("adminPassword","x".repeat(73));
-        String response=mvc.perform(post("/api/v1/groups").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(response).doesNotContain("x".repeat(73));
-        input.put("adminPassword","Segredo-Forte-123"); input.put("status","DRAWN");
-        mvc.perform(post("/api/v1/groups").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
-                .andExpect(status().isBadRequest());
-    }
-    @Test void joinsAndReceivesPrivateTokenOnce() throws Exception {
-        Group g=createGroup(); Person p=join(g,"Bruna");
-        assertThat(p.token()).matches("[A-Za-z0-9_-]{43}");
-        assertThat(participantRepository.findById(p.id()).orElseThrow().getTokenHash()).hasSize(64).isNotEqualTo(p.token());
-        JsonNode result=individual(p);
-        assertThat(result.path("status").asText()).isEqualTo("OPEN"); assertThat(result.path("recipient").isNull()).isTrue();
-    }
-    @Test void validDrawHasNoSelfDrawNoDuplicatesAndConsistentPrivateResults() throws Exception {
-        Group g=createGroup(); List<Person> people=new ArrayList<>();
-        for(String name:List.of("Ana","Bruna","Carlos","Davi","Eva")) people.add(join(g,name));
-        draw(g); Set<String> targets=new HashSet<>();
-        for(Person p:people) {
-            JsonNode result=individual(p);
-            assertThat(result.path("recipient").path("name").asText()).isNotEqualTo(p.name());
-            assertThat(result.path("recipient").path("giftSuggestions").asText()).startsWith("Livro de ");
-            targets.add(result.path("recipient").path("name").asText());
-            assertThat(individual(p)).isEqualTo(result);
+    @Test void creationRequiresSessionAndUsesOnlyAuthenticatedOwner() throws Exception {
+        mvc.perform(payload(post("/api/v1/groups"),null,event())).andExpect(status().isUnauthorized());
+        Account owner=register("Organizadora"); String id=group(owner,false);
+        assertThat(getAs(admin(id),owner).path("organizerName").asText()).isEqualTo("Organizadora");
+        assertThat(getAs(admin(id),owner).path("participantCount").asInt()).isZero();
+        for(String field:List.of("organizerId","organizerName","userId","adminPassword","organizerParticipant")) {
+            var input=event(); input.put(field,"valor arbitrário");
+            mvc.perform(payload(post("/api/v1/groups"),owner.secret(),input)).andExpect(status().isBadRequest());
         }
-        assertThat(targets).containsExactlyInAnyOrder("Ana","Bruna","Carlos","Davi","Eva");
+        mvc.perform(get("/api/v1/groups/"+id)).andExpect(status().isOk()).andExpect(jsonPath("email").doesNotExist());
     }
-    @Test void respectsDirectionalAndReciprocalRestrictions() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"),b=join(g,"Bruna"),c=join(g,"Carlos"),d=join(g,"Davi");
-        restriction(g,a,b); restriction(g,b,a); restriction(g,c,d);
-        draw(g);
-        assertThat(individual(a).path("recipient").path("name").asText()).isNotEqualTo("Bruna");
-        assertThat(individual(b).path("recipient").path("name").asText()).isNotEqualTo("Ana");
-        assertThat(individual(c).path("recipient").path("name").asText()).isNotEqualTo("Davi");
+    @Test void organizerMayParticipateImmediatelyOrJoinLater() throws Exception {
+        Account owner=register("Ana"); String with=group(owner,true),without=group(owner,false);
+        assertThat(getAs(result(with),owner).path("recipient").isNull()).isTrue();
+        assertThat(getAs(admin(with),owner).path("participantCount").asInt()).isEqualTo(1);
+        mvc.perform(get(result(without)).cookie(new jakarta.servlet.http.Cookie("noel-session",owner.secret()))).andExpect(status().isForbidden());
+        join(without,owner); assertThat(getAs(result(without),owner).path("status").asText()).isEqualTo("OPEN");
+    }
+    @Test void joinRequiresSessionAndRejectsImpersonationAndDuplicateMembership() throws Exception {
+        Account owner=register("Ana"),person=register("Bruna"); String id=group(owner,false);
+        mvc.perform(payload(post("/api/v1/groups/"+id+"/participants"),null,Map.of())).andExpect(status().isUnauthorized());
+        for(String field:List.of("name","userId","participantId","phone","token"))
+            mvc.perform(payload(post("/api/v1/groups/"+id+"/participants"),person.secret(),Map.of(field,"arbitrário"))).andExpect(status().isBadRequest());
+        join(id,person);
+        mvc.perform(payload(post("/api/v1/groups/"+id+"/participants"),person.secret(),Map.of())).andExpect(status().isConflict()).andExpect(jsonPath("code").value("ALREADY_PARTICIPATING"));
+    }
+    @Test void myGroupsArePrivateAndOrganizerParticipantAppearsInBothLists() throws Exception {
+        Account a=register("Ana"),b=register("Bruna"),empty=register("Vazio"); String owned=group(a,true),other=group(b,false); join(other,a);
+        JsonNode list=getAs("/api/v1/me/groups",a);
+        assertThat(list.path("administered")).hasSize(1); assertThat(list.path("administered").get(0).path("id").asText()).isEqualTo(owned);
+        assertThat(list.path("participating")).hasSize(2);
+        assertThat(getAs("/api/v1/me/groups",b).path("participating")).isEmpty();
+        assertThat(getAs("/api/v1/me/groups",empty).path("administered")).isEmpty();
+        assertThat(getAs("/api/v1/me/groups",empty).path("participating")).isEmpty();
+        mvc.perform(get("/api/v1/me/groups")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/groups")).andExpect(status().isUnauthorized());
+    }
+    @Test void allAdministrativeOperationsRequireOwnerIncludingParticipantAndExternalUser() throws Exception {
+        Account owner=register("Ana"),member=register("Bruna"),external=register("Carlos"); String id=group(owner,true); long pid=join(id,member);
+        for(Account intruder:List.of(member,external)) {
+            for(String path:List.of(admin(id),admin(id)+"/participants",admin(id)+"/restrictions"))
+                mvc.perform(request(get(path),intruder.secret())).andExpect(status().isForbidden());
+            mvc.perform(payload(put(admin(id)),intruder.secret(),event())).andExpect(status().isForbidden());
+            mvc.perform(request(delete(admin(id)+"/participants/"+pid),intruder.secret())).andExpect(status().isForbidden());
+            mvc.perform(payload(post(admin(id)+"/restrictions"),intruder.secret(),Map.of("sourceId",pid,"targetId",pid))).andExpect(status().isForbidden());
+            mvc.perform(request(delete(admin(id)+"/restrictions/1"),intruder.secret())).andExpect(status().isForbidden());
+            mvc.perform(request(post(admin(id)+"/draw"),intruder.secret())).andExpect(status().isForbidden());
+        }
+        assertThat(getAs(admin(id),owner).path("participantCount").asInt()).isEqualTo(2);
+    }
+    @Test void participantAndRestrictionIdsCannotCrossGroups() throws Exception {
+        Account owner=register("Ana"),person=register("Bruna"); String a=group(owner,true),b=group(owner,false); long pb=join(b,person);
+        long pa=getAs(admin(a)+"/participants",owner).get(0).path("id").asLong();
+        mvc.perform(payload(post(admin(a)+"/restrictions"),owner.secret(),Map.of("sourceId",pa,"targetId",pb))).andExpect(status().isNotFound());
+        mvc.perform(request(delete(admin(a)+"/participants/"+pb),owner.secret())).andExpect(status().isNotFound());
+        long pa2=join(a,person),r=restrict(a,owner,pa,pa2);
+        mvc.perform(request(delete(admin(b)+"/restrictions/"+r),owner.secret())).andExpect(status().isNotFound());
+    }
+    @Test void drawIsPrivateStableAndSatisfiesDirectionalAndReciprocalRestrictions() throws Exception {
+        Account owner=register("Ana"),b=register("Bruna"),c=register("Carlos"),d=register("Davi"); String id=group(owner,true);
+        long a=getAs(admin(id)+"/participants",owner).get(0).path("id").asLong(),pb=join(id,b),pc=join(id,c),pd=join(id,d);
+        restrict(id,owner,a,pb); restrict(id,owner,pb,a); restrict(id,owner,pc,pd); draw(id,owner);
+        Set<String> recipients=new HashSet<>();
+        for(Account person:List.of(owner,b,c,d)) {
+            JsonNode response=getAs(result(id),person); String name=response.path("recipient").path("name").asText();
+            assertThat(response).isEqualTo(getAs(result(id),person)); assertThat(response.path("recipient").has("id")).isFalse();
+            assertThat(name).isNotEqualTo(users.findById(UUID.fromString(person.id())).orElseThrow().getName()); recipients.add(name);
+        }
+        assertThat(recipients).hasSize(4);
+        assertThat(getAs(result(id),owner).path("recipient").path("name").asText()).isNotEqualTo("Bruna");
+        assertThat(getAs(result(id),b).path("recipient").path("name").asText()).isNotEqualTo("Ana");
+        assertThat(getAs(result(id),c).path("recipient").path("name").asText()).isNotEqualTo("Davi");
+        for(String path:List.of(admin(id),admin(id)+"/participants",admin(id)+"/restrictions","/api/v1/groups/"+id))
+            assertThat(getAs(path,owner).toString()).doesNotContain("recipient","password","Hash","token","email");
     }
     @Test void impossibleDrawRollsBackAndCanBeFixed() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"),b=join(g,"Bruna"),c=join(g,"Carlos");
-        restriction(g,a,b); restriction(g,a,c);
-        mvc.perform(post(adminPath(g)+"/draw").header("Authorization","Bearer "+g.admin()))
-                .andExpect(status().isConflict()).andExpect(jsonPath("code").value("IMPOSSIBLE_DRAW"));
-        assertThat(groupRepository.findById(g.id()).orElseThrow().getStatus()).isEqualTo(GroupStatus.OPEN);
-        assertThat(resultRepository.findByGroupIdAndSourceId(g.id(),a.id())).isEmpty();
-        assertThat(individual(a).path("recipient").isNull()).isTrue();
-        JsonNode list=body(mvc.perform(get(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin())).andReturn());
-        mvc.perform(delete(adminPath(g)+"/restrictions/"+list.get(0).path("id").asLong()).header("Authorization","Bearer "+g.admin()))
-                .andExpect(status().isNoContent());
-        draw(g);
+        Account owner=register("Ana"),b=register("Bruna"),c=register("Carlos"); String id=group(owner,true);
+        long a=getAs(admin(id)+"/participants",owner).get(0).path("id").asLong(),pb=join(id,b),pc=join(id,c);
+        long restriction=restrict(id,owner,a,pb); restrict(id,owner,a,pc);
+        mvc.perform(request(post(admin(id)+"/draw"),owner.secret())).andExpect(status().isConflict()).andExpect(jsonPath("code").value("IMPOSSIBLE_DRAW"));
+        assertThat(groups.findById(UUID.fromString(id)).orElseThrow().getStatus()).isEqualTo(GroupStatus.OPEN);
+        assertThat(results.findByGroupIdAndSourceId(UUID.fromString(id),a)).isEmpty();
+        assertThat(getAs(result(id),owner).path("recipient").isNull()).isTrue();
+        mvc.perform(request(delete(admin(id)+"/restrictions/"+restriction),owner.secret())).andExpect(status().isNoContent()); draw(id,owner);
     }
-    @Test void rejectsTooFewParticipants() throws Exception {
-        Group g=createGroup(); join(g,"Ana"); join(g,"Bruna");
-        mvc.perform(post(adminPath(g)+"/draw").header("Authorization","Bearer "+g.admin()))
-                .andExpect(status().isConflict()).andExpect(jsonPath("code").value("INSUFFICIENT_PARTICIPANTS"));
+    @Test void tooFewParticipantsAndInvalidRestrictionsRemainRejected() throws Exception {
+        Account owner=register("Ana"),b=register("Bruna"); String id=group(owner,true);
+        long a=getAs(admin(id)+"/participants",owner).get(0).path("id").asLong(),pb=join(id,b); restrict(id,owner,a,pb);
+        mvc.perform(request(post(admin(id)+"/draw"),owner.secret())).andExpect(status().isConflict()).andExpect(jsonPath("code").value("INSUFFICIENT_PARTICIPANTS"));
+        for(long target:List.of(a,pb,Long.MAX_VALUE)) {
+            int expected=target==a?400:target==pb?409:404;
+            mvc.perform(payload(post(admin(id)+"/restrictions"),owner.secret(),Map.of("sourceId",a,"targetId",target))).andExpect(status().is(expected));
+        }
     }
-    @Test void duplicateDrawAndMembershipRestrictionAndRotationChangesAreBlocked() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"),b=join(g,"Bruna"); join(g,"Carlos");
-        restriction(g,a,b);
-        JsonNode list=body(mvc.perform(get(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin())).andReturn());
-        draw(g);
-        mvc.perform(post(adminPath(g)+"/draw").header("Authorization","Bearer "+g.admin())).andExpect(status().isConflict());
-        mvc.perform(post("/api/v1/groups/"+g.id()+"/participants").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Novo\"}"))
-                .andExpect(status().isConflict());
-        mvc.perform(post(adminPath(g)+"/participants").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Novo\"}"))
-                .andExpect(status().isConflict());
-        mvc.perform(delete(adminPath(g)+"/participants/"+a.id()).header("Authorization","Bearer "+g.admin())).andExpect(status().isConflict());
-        mvc.perform(post(adminPath(g)+"/participants/"+a.id()+"/token").header("Authorization","Bearer "+g.admin())).andExpect(status().isConflict());
-        mvc.perform(post(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",b.id(),"targetId",a.id())))).andExpect(status().isConflict());
-        mvc.perform(delete(adminPath(g)+"/restrictions/"+list.get(0).path("id").asLong()).header("Authorization","Bearer "+g.admin())).andExpect(status().isConflict());
+    @Test void drawnGroupFreezesMembershipRestrictionsAndDrawButAllowsEventEdits() throws Exception {
+        Account owner=register("Ana"),b=register("Bruna"),c=register("Carlos"),d=register("Davi"); String id=group(owner,true);
+        long a=getAs(admin(id)+"/participants",owner).get(0).path("id").asLong(),pb=join(id,b); join(id,c); long r=restrict(id,owner,a,pb); draw(id,owner);
+        JsonNode before=getAs(result(id),owner).path("recipient");
+        mvc.perform(request(post(admin(id)+"/draw"),owner.secret())).andExpect(status().isConflict());
+        mvc.perform(payload(post("/api/v1/groups/"+id+"/participants"),d.secret(),Map.of())).andExpect(status().isConflict());
+        mvc.perform(request(delete(admin(id)+"/participants/"+a),owner.secret())).andExpect(status().isConflict());
+        mvc.perform(payload(post(admin(id)+"/restrictions"),owner.secret(),Map.of("sourceId",pb,"targetId",a))).andExpect(status().isConflict());
+        mvc.perform(request(delete(admin(id)+"/restrictions/"+r),owner.secret())).andExpect(status().isConflict());
+        var value=event(); value.put("address","Novo endereço"); value.put("minGiftAmount",50); value.put("maxGiftAmount",100);
+        mvc.perform(payload(put(admin(id)),owner.secret(),value)).andExpect(status().isOk()).andExpect(jsonPath("status").value("DRAWN"));
+        JsonNode after=getAs(result(id),owner); assertThat(after.path("recipient")).isEqualTo(before); assertThat(after.path("event").path("address").asText()).isEqualTo("Novo endereço");
     }
-    @Test void simultaneousDrawsHaveExactlyOneWinner() throws Exception {
-        Group g=createGroup(); List<Person> people=List.of(join(g,"Ana"),join(g,"Bruna"),join(g,"Carlos"));
+    @Test void ownerMayRemoveParticipantAndRelatedRestrictionsButNotChangeAccount() throws Exception {
+        Account owner=register("Ana"),b=register("Bruna"); String id=group(owner,true); long pb=join(id,b),a=getAs(admin(id)+"/participants",owner).get(0).path("id").asLong(); restrict(id,owner,a,pb);
+        mvc.perform(request(delete(admin(id)+"/participants/"+pb),owner.secret())).andExpect(status().isNoContent());
+        assertThat(getAs(admin(id)+"/restrictions",owner)).isEmpty(); assertThat(getAs("/api/v1/auth/me",b).path("user").path("name").asText()).isEqualTo("Bruna");
+        mvc.perform(request(get(result(id)),b.secret())).andExpect(status().isForbidden());
+        mvc.perform(request(delete(admin(id)+"/participants/"+pb),owner.secret())).andExpect(status().isNotFound());
+    }
+    @Test void resultUsesSessionAndMembershipOnlyAndIgnoresArbitraryQueryIds() throws Exception {
+        Account owner=register("Ana"),b=register("Bruna"),c=register("Carlos"),external=register("Davi"); String id=group(owner,false); join(id,b); join(id,c); join(id,external); draw(id,owner);
+        mvc.perform(request(get(result(id)),owner.secret())).andExpect(status().isForbidden()).andExpect(jsonPath("code").value("NOT_PARTICIPATING"));
+        JsonNode own=getAs(result(id),b);
+        assertThat(body(mvc.perform(request(get(result(id)).param("participantId",c.id()).param("userId",c.id()),b.secret())).andExpect(status().isOk()).andReturn())).isEqualTo(own);
+        mvc.perform(get(result(id)).header("Authorization","Bearer "+b.secret())).andExpect(status().isUnauthorized());
+        mvc.perform(get(result(id)).param("token",b.secret())).andExpect(status().isUnauthorized());
+    }
+    @Test void concurrentJoinsDeduplicateAndConcurrentDrawsCommitExactlyOnce() throws Exception {
+        Account owner=register("Ana"),b=register("Bruna"),c=register("Carlos"); String id=group(owner,true); join(id,c);
+        UUID user=UUID.fromString(b.id()),group=UUID.fromString(id),ownerId=UUID.fromString(owner.id());
+        assertThat(concurrent(()-> { service.join(user,group,new br.com.bws.amigosecreto.application.dto.ApiDtos.ParticipantRequest(null)); return "OK"; }))
+                .containsExactlyInAnyOrder("OK","ALREADY_PARTICIPATING");
+        assertThat(concurrent(()-> { service.draw(ownerId,group); return "OK"; })).containsExactlyInAnyOrder("OK","GROUP_DRAWN");
+        for(var person:participants.findByGroupIdOrderById(group)) assertThat(results.findByGroupIdAndSourceId(group,person.getId())).isPresent();
+    }
+    private List<String> concurrent(Callable<String> action) throws Exception {
         CountDownLatch start=new CountDownLatch(1);
-        try(ExecutorService pool=Executors.newFixedThreadPool(2)) {
-            Callable<String> task=()-> { start.await(); try { groups.draw(g.id()); return "OK"; } catch(BusinessException e) { return e.code(); } };
-            Future<String> first=pool.submit(task),second=pool.submit(task); start.countDown();
-            assertThat(List.of(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder("OK","GROUP_DRAWN");
+        try(var pool=Executors.newFixedThreadPool(2)) {
+            Callable<String> task=()-> { start.await(); try { return action.call(); } catch(BusinessException e) { return e.code(); } };
+            Future<String> one=pool.submit(task),two=pool.submit(task); start.countDown(); return List.of(one.get(20,TimeUnit.SECONDS),two.get(20,TimeUnit.SECONDS));
         }
-        Set<String> names=new HashSet<>(); for(Person p:people) names.add(individual(p).path("recipient").path("name").asText());
-        assertThat(names).hasSize(3);
     }
-    @Test void adminAuthenticationIsScopedAndInvalidCredentialsAreGeneric() throws Exception {
-        Group g=createGroup();
-        mvc.perform(get(adminPath(g))).andExpect(status().isUnauthorized());
-        mvc.perform(get(adminPath(g)).header("Authorization","Bearer invalid")).andExpect(status().isUnauthorized());
-        mvc.perform(post(adminPath(g)+"/sessions").contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"Senha-Errada-123\"}"))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("code").value("UNAUTHORIZED"));
-        mvc.perform(post("/api/v1/groups/"+UUID.randomUUID()+"/admin/sessions").contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"Senha-Errada-123\"}"))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("code").value("UNAUTHORIZED"));
-        mvc.perform(get(adminPath(g)).header("Authorization","Bearer "+g.admin())).andExpect(status().isOk());
-    }
-    @Test void groupsAreIsolatedAcrossAllAdministrativeRoutes() throws Exception {
-        Group a=createGroup(),b=createGroup(); Person p=join(b,"Participante");
-        String auth="Bearer "+a.admin(); String base=adminPath(b);
-        mvc.perform(get(base).header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(put(base).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(event()))).andExpect(status().isForbidden());
-        mvc.perform(get(base+"/participants").header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(post(base+"/participants").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Intruso\"}")).andExpect(status().isForbidden());
-        mvc.perform(delete(base+"/participants/"+p.id()).header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(post(base+"/participants/"+p.id()+"/token").header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(get(base+"/restrictions").header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(post(base+"/restrictions").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON).content("{\"sourceId\":1,\"targetId\":2}")).andExpect(status().isForbidden());
-        mvc.perform(delete(base+"/restrictions/1").header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(post(base+"/draw").header("Authorization",auth)).andExpect(status().isForbidden());
-        mvc.perform(delete(base+"/sessions/current").header("Authorization",auth)).andExpect(status().isForbidden());
-    }
-    @Test void participantIdsFromAnotherGroupCannotBeUsedForRestrictionsRemovalOrRotation() throws Exception {
-        Group a=createGroup(),b=createGroup(); Person pa=join(a,"Ana"),pb=join(b,"Bruna");
-        mvc.perform(post(adminPath(a)+"/restrictions").header("Authorization","Bearer "+a.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",pa.id(),"targetId",pb.id())))).andExpect(status().isNotFound());
-        mvc.perform(delete(adminPath(a)+"/participants/"+pb.id()).header("Authorization","Bearer "+a.admin())).andExpect(status().isNotFound());
-        mvc.perform(post(adminPath(a)+"/participants/"+pb.id()+"/token").header("Authorization","Bearer "+a.admin())).andExpect(status().isNotFound());
-    }
-    @Test void noAdminOrPublicResponseExposesTokensOrAssignments() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"); join(g,"Bruna"); join(g,"Carlos"); draw(g);
-        for(String endpoint:List.of(adminPath(g),adminPath(g)+"/participants",adminPath(g)+"/restrictions","/api/v1/groups/"+g.id())) {
-            String response=mvc.perform(get(endpoint).header("Authorization","Bearer "+g.admin())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(response).doesNotContain(a.token(),"tokenHash","passwordHash","recipient","targetName");
+    @Test void participantLimitRemains200() throws Exception {
+        Account owner=register("Ana"),next=register("Nova"); String id=group(owner,false); SecretGroup g=groups.findById(UUID.fromString(id)).orElseThrow();
+        // Setup fictício direto evita 200 BCrypts; a 201a inscrição passa pelo HTTP real.
+        for(int i=0;i<200;i++) {
+            AppUser u=new AppUser(); u.setId(UUID.randomUUID()); u.setName("Pessoa "+i); u.setEmail(UUID.randomUUID()+"@example.test"); u.setPasswordHash("synthetic-unused-hash"); u.setCreatedAt(java.time.Instant.now()); users.save(u);
+            Participant p=new Participant(); p.setGroup(g); p.setUser(u); p.setCreatedAt(java.time.Instant.now()); participants.save(p);
         }
-        mvc.perform(get("/api/v1/groups/"+g.id()+"/participants")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/me/result").header("Authorization","Bearer "+g.admin())).andExpect(status().isUnauthorized());
-        mvc.perform(get(adminPath(g)).header("Authorization","Bearer "+a.token())).andExpect(status().isUnauthorized());
+        mvc.perform(payload(post("/api/v1/groups/"+id+"/participants"),next.secret(),Map.of())).andExpect(status().isConflict()).andExpect(jsonPath("code").value("PARTICIPANT_LIMIT"));
+        assertThat(participants.countByGroupId(g.getId())).isEqualTo(200);
     }
-    @Test void tokenRotationInvalidatesOldTokenAndDoesNotExposeItInLists() throws Exception {
-        Group g=createGroup(); Person p=join(g,"Ana");
-        JsonNode response=body(mvc.perform(post(adminPath(g)+"/participants/"+p.id()+"/token").header("Authorization","Bearer "+g.admin()))
-                .andExpect(status().isOk()).andReturn());
-        String replacement=response.path("token").asText(); assertThat(replacement).isNotEqualTo(p.token());
-        mvc.perform(get("/api/v1/me/result").header("Authorization","Bearer "+p.token())).andExpect(status().isUnauthorized());
-        individual(new Person(p.id(),p.name(),replacement));
+    @Test void oversizedEncodedRequestsAndWrongContentTypeRemainRejected() throws Exception {
+        for(String path:List.of("/api/v1/groups","/%61pi/v1/groups"))
+            mvc.perform(post(java.net.URI.create(path)).contentType("application/json").content("x".repeat(33000))).andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("code").value("PAYLOAD_TOO_LARGE"));
+        Account owner=register("Ana"); mvc.perform(request(post("/api/v1/groups"),owner.secret()).contentType("text/plain").content("hello")).andExpect(status().isUnsupportedMediaType());
     }
-    @Test void invalidAndMissingIndividualTokensAreRejectedIncludingQueryTokens() throws Exception {
-        mvc.perform(get("/api/v1/me/result")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/me/result").header("Authorization","Bearer "+"A".repeat(43))).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/me/result").param("token","A".repeat(43))).andExpect(status().isUnauthorized());
+    @Test void oldEndpointsAndAdminParticipantCreationAreRemoved() throws Exception {
+        Account owner=register("Ana"); String id=group(owner,true);
+        for(String path:List.of(admin(id)+"/sessions",admin(id)+"/sessions/current",admin(id)+"/participants",admin(id)+"/participants/1/token"))
+            mvc.perform(payload(post(path),owner.secret(),Map.of())).andExpect(status().is(org.hamcrest.Matchers.anyOf(org.hamcrest.Matchers.is(404),org.hamcrest.Matchers.is(405))));
+        mvc.perform(request(get("/api/v1/me/result"),owner.secret())).andExpect(status().isNotFound());
     }
-    @Test void adminCanAddAndRemoveParticipantsAndRelatedRestrictions() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"),b=join(g,"Bruna"); restriction(g,a,b);
-        mvc.perform(post(adminPath(g)+"/participants").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Carlos\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("token").isString());
-        mvc.perform(delete(adminPath(g)+"/participants/"+a.id()).header("Authorization","Bearer "+g.admin())).andExpect(status().isNoContent());
-        mvc.perform(get(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin())).andExpect(jsonPath("$").isEmpty());
-        mvc.perform(get("/api/v1/me/result").header("Authorization","Bearer "+a.token())).andExpect(status().isUnauthorized());
-    }
-    @Test void duplicateSelfAndNonexistentRestrictionsAreRejected() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"),b=join(g,"Bruna"); restriction(g,a,b);
-        mvc.perform(post(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",a.id(),"targetId",b.id())))).andExpect(status().isConflict());
-        mvc.perform(post(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",a.id(),"targetId",a.id())))).andExpect(status().isBadRequest());
-        mvc.perform(post(adminPath(g)+"/restrictions").header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",a.id(),"targetId",Long.MAX_VALUE)))).andExpect(status().isNotFound());
-    }
-    @Test void logoutAndExpiryInvalidateAdminSession() throws Exception {
-        Group g=createGroup();
-        mvc.perform(delete(adminPath(g)+"/sessions/current").header("Authorization","Bearer "+g.admin())).andExpect(status().isNoContent());
-        mvc.perform(get(adminPath(g)).header("Authorization","Bearer "+g.admin())).andExpect(status().isUnauthorized());
-        Group expired=createGroup(); var session=sessionRepository.findByTokenHashAndExpiresAtAfter(tokens.hash(expired.admin()),Instant.now()).orElseThrow();
-        session.setExpiresAt(Instant.now().minusSeconds(1)); sessionRepository.save(session);
-        mvc.perform(get(adminPath(expired)).header("Authorization","Bearer "+expired.admin())).andExpect(status().isUnauthorized());
-    }
-    @Test void eventCanBeUpdatedAfterDrawWithoutChangingAssignments() throws Exception {
-        Group g=createGroup(); Person p=join(g,"Ana"); join(g,"Bruna"); join(g,"Carlos"); draw(g);
-        JsonNode recipient=individual(p).path("recipient"); Map<String,Object> input=new HashMap<>(event()); input.put("location","Novo salão");
-        mvc.perform(put(adminPath(g)).header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
-                .andExpect(status().isOk()).andExpect(jsonPath("location").value("Novo salão")).andExpect(jsonPath("status").value("DRAWN"));
-        assertThat(individual(p).path("recipient")).isEqualTo(recipient);
-    }
-    @Test void corsAndSecurityHeadersAreConfiguredAndH2ConsoleIsUnavailable() throws Exception {
-        mvc.perform(options("/api/v1/groups").header("Origin","http://localhost:4200").header("Access-Control-Request-Method","POST")
-                        .header("Access-Control-Request-Headers","Content-Type,Authorization"))
-                .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","http://localhost:4200"));
-        mvc.perform(options("/api/v1/groups").header("Origin","https://untrusted.example").header("Access-Control-Request-Method","POST"))
-                .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/me/result")).andExpect(header().string("X-Content-Type-Options","nosniff"))
-                .andExpect(header().string("X-Frame-Options","DENY")).andExpect(header().exists("Content-Security-Policy"));
-        mvc.perform(get("/h2-console/")).andExpect(status().isUnauthorized());
-    }
-    @Test void openApiAndSwaggerAreAvailable() throws Exception {
-        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("paths['/api/v1/me/result']").exists())
-                .andExpect(jsonPath("components.schemas.IndividualResultResponse.properties.recipient.oneOf").isArray())
-                .andExpect(jsonPath("components.schemas.IndividualResultResponse.properties.recipient.oneOf[0]['$ref']")
-                        .value("#/components/schemas/RecipientResponse"));
-        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
-    }
-    @Test void simultaneousDrawsCommitExactlyOnce() throws Exception {
-        Group g=createGroup(); List<Person> people=List.of(join(g,"Ana"),join(g,"Bruna"),join(g,"Carlos"));
-        CountDownLatch ready=new CountDownLatch(2),start=new CountDownLatch(1);
-        try(ExecutorService executor=Executors.newFixedThreadPool(2)) {
-            Callable<String> attempt=()-> {
-                ready.countDown(); if(!start.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("Timeout");
-                try { groups.draw(g.id()); return "SUCCESS"; }
-                catch(BusinessException e) { return e.code(); }
-            };
-            Future<String> first=executor.submit(attempt),second=executor.submit(attempt);
-            assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue(); start.countDown();
-            assertThat(List.of(first.get(20,TimeUnit.SECONDS),second.get(20,TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder("SUCCESS","GROUP_DRAWN");
-        }
-        for(Person p:people) assertThat(resultRepository.findByGroupIdAndSourceId(g.id(),p.id())).isPresent();
-        Set<String> names=new HashSet<>(); for(Person p:people) names.add(individual(p).path("recipient").path("name").asText());
-        assertThat(names).hasSize(3);
-    }
-    @Test void duplicateSelfAndMissingRestrictionsAreRejected() throws Exception {
-        Group g=createGroup(); Person a=join(g,"Ana"),b=join(g,"Bruna"); restriction(g,a,b);
-        String base=adminPath(g)+"/restrictions";
-        mvc.perform(post(base).header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",a.id(),"targetId",b.id()))))
-                .andExpect(status().isConflict()).andExpect(jsonPath("code").value("DUPLICATE_RESTRICTION"));
-        mvc.perform(post(base).header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",a.id(),"targetId",a.id()))))
-                .andExpect(status().isBadRequest());
-        mvc.perform(post(base).header("Authorization","Bearer "+g.admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("sourceId",a.id(),"targetId",Long.MAX_VALUE))))
-                .andExpect(status().isNotFound());
-    }
-    @Test void logoutAndExpiredSessionsAreRejected() throws Exception {
-        Group g=createGroup();
-        mvc.perform(delete(adminPath(g)+"/sessions/current").header("Authorization","Bearer "+g.admin())).andExpect(status().isNoContent());
-        mvc.perform(get(adminPath(g)).header("Authorization","Bearer "+g.admin())).andExpect(status().isUnauthorized());
-        Group other=createGroup();
-        var session=sessionRepository.findByTokenHashAndExpiresAtAfter(tokens.hash(other.admin()),Instant.now()).orElseThrow();
-        session.setExpiresAt(Instant.now().minusSeconds(1)); sessionRepository.save(session);
-        mvc.perform(get(adminPath(other)).header("Authorization","Bearer "+other.admin())).andExpect(status().isUnauthorized());
-    }
-    @Test void encodedPathCannotBypassRequestSizeLimit() throws Exception {
-        mvc.perform(post(java.net.URI.create("/%61pi/v1/groups"))
-                        .contentType(MediaType.APPLICATION_JSON).content("x".repeat(33000)))
-                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("code").value("PAYLOAD_TOO_LARGE"));
-    }
-    @Test void oversizedJsonReturnsStandard413() throws Exception {
-        mvc.perform(post("/api/v1/groups").contentType(MediaType.APPLICATION_JSON).content("x".repeat(33000)))
-                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("code").value("PAYLOAD_TOO_LARGE"));
-    }
-    @Test void wrongContentTypeReturnsStandard415() throws Exception {
-        mvc.perform(post("/api/v1/groups").contentType(MediaType.TEXT_PLAIN).content("hello"))
-                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("code").value("UNSUPPORTED_MEDIA_TYPE"));
-    }
-
 }
