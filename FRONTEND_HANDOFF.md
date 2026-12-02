@@ -16,6 +16,12 @@ Desenvolvimento: API `http://127.0.0.1:8080/api/v1`; usar proxy Angular `/api/v1
 4. GET `/auth/me` valida sessão e retorna usuário/expiração; usar na inicialização/restauração da interface. 401 significa não autenticado.
 5. POST `/auth/logout`, sem corpo e com CSRF, revoga no servidor e remove cookies. Após 204 limpar estado privado. Fechar aba/navegador não revoga a sessão.
 
+GET `/auth/csrf` não exige parâmetros de query ou corpo. O parâmetro técnico `CsrfToken` do controller é resolvido pelo Spring, não enviado pelo cliente; sua anotação está oculta na origem do OpenAPI.
+
+Leituras autenticadas (inclusive `/auth/me`) e mutações comuns **preservam o cookie CSRF existente**. O mesmo token mascarado pode ser reutilizado em operações consecutivas enquanto o cookie subjacente permanecer válido; novos mascaramentos do mesmo valor também continuam válidos. Renovar o bootstrap após cadastro/login/logout bem-sucedidos, não após cada leitura/escrita. Login inválido não rotaciona sessão ou CSRF. Não repetir automaticamente uma mutação recusada.
+
+Restaurar a identidade a partir da sessão revogável não é uma nova autenticação. A política de `HttpSession` do Spring permanece STATELESS e as transições são explícitas no AuthController. A correção do ciclo CSRF é documentada em `RELATORIO_CORRECAO_CSRF_BACKEND.md`; não exige alteração de payload, header ou cookie no frontend.
+
 Cookie de autenticação: host-only (sem Domain), HttpOnly, Path=/, SameSite=Lax, Secure no container e Max-Age de até 30 dias. Expiração absoluta no servidor, sem renovação a cada acesso. Sessão única para todos os grupos daquele navegador; outros dispositivos podem manter sessões independentes da mesma conta. Cada login/cadastro substitui e revoga a sessão anterior daquele navegador, inclusive na troca de conta. Sem refresh token/JWT/JSESSIONID ou API Bearer. Apenas hash SHA-256 da sessão persistido em H2.
 
 CSRF usa CookieCsrfTokenRepository e máscara XOR do Spring, sem sessão HTTP adicional. O token CSRF não autentica. Enviar somente por header, nunca query/formulário; não copiar o valor cru do cookie. O interceptor XSRF padrão do Angular não resolve automaticamente esse contrato com cookies HttpOnly e URL absoluta: adaptar o interceptor restrito à origem e aos caminhos da API para `withCredentials` e header mascarado. Não enviar dados de autenticação a Maps/WhatsApp/outros domínios. Não repetir mutações automaticamente em falha de rede ou CSRF: atualizar token e conferir estado antes de oferecer nova tentativa.

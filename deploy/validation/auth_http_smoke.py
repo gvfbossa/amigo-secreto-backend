@@ -19,6 +19,7 @@ class Client:
         self.base = base
         self.cookies = {}
         self.csrf = None
+        self.csrf_bootstraps = 0
         self.password = 'Synthetic!2026'
 
     def request(self, method, path, body=None, headers=None, protect=True):
@@ -26,6 +27,7 @@ class Client:
             status, _, csrf = self.request('GET', '/api/v1/auth/csrf')
             assert status == 200
             self.csrf = csrf['token']
+            self.csrf_bootstraps += 1
         header = dict(headers or {})
         if self.cookies:
             header['Cookie'] = '; '.join(k+'='+v for k, v in self.cookies.items())
@@ -46,6 +48,8 @@ class Client:
                     if value['max-age'] == '0':
                         self.cookies.pop(name, None)
                         if 'csrf' in name:
+                            # Fail instead of silently hiding an unexpected rotation by bootstrapping again.
+                            assert path in ('/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/logout') and response.status in (200, 201, 204), 'CSRF deleted outside a successful authentication transition'
                             self.csrf = None
                     else:
                         self.cookies[name] = value.value
@@ -81,6 +85,7 @@ def exercise(base):
     response = a.request('POST', '/api/v1/groups', {'name': 'Natal fictício HTTP', 'eventDate': '2100-12-20', 'participate': True,
             'giftSuggestions': 'Livros', 'address': 'Endereço fictício', 'minGiftAmount': 50, 'maxGiftAmount': 100})
     check('atomic group plus owner participation', response[0] == 201 and response[2]['group']['participantCount'] == 1 and 'token' not in response[2]['organizerParticipant'])
+    retained_csrf = a.csrf
     gid = response[2]['group']['id']; admin = '/api/v1/groups/'+gid+'/admin'; result = '/api/v1/groups/'+gid+'/result'
     pids = [response[2]['organizerParticipant']['id']]
     for client in [b, c]:
@@ -106,6 +111,8 @@ def exercise(base):
     check('legacy endpoint absent', a.request('GET', '/api/v1/me/result')[0] == 404)
     check('admin manual signup removed', a.request('POST', admin+'/participants', {})[0] == 405)
     check('CSRF required with session', a.request('PUT', admin, {}, protect=False)[0] == 403)
+    check('same masked CSRF reused for reads and all business mutations without new bootstrap',
+          a.csrf == retained_csrf and a.csrf_bootstraps == 2)
     old = dict(a.cookies)
     check('login rotates session', a.request('POST', '/api/v1/auth/login', {'email': a.email.upper(), 'password': a.password})[0] == 200 and a.cookies != old)
     retired = Client(base); retired.cookies = old

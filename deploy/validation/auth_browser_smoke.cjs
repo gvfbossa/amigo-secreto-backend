@@ -48,11 +48,33 @@ const port = () => new Promise((resolve, reject) => {const s=net.createServer();
   const cookies=await context.cookies(api);
   check('Secure HttpOnly host-only session retained with persistent expiry',cookies.some(c=>c.name==='__Host-noel-session'&&c.secure&&c.httpOnly&&c.domain==='api.noel.test'&&c.sameSite==='Lax'&&c.expires>Date.now()/1000));
   check('no credentials available through document.cookie',await page.evaluate(()=>document.cookie)==='');
+  const retained=await page.evaluate(async base=>{
+    const token=(await (await fetch(base+'/api/v1/auth/csrf',{credentials:'include'})).json()).token;
+    const write=async(method,path,body)=>fetch(base+path,{method,credentials:'include',headers:{'X-CSRF-TOKEN':token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    const first=await fetch(base+'/api/v1/auth/me',{credentials:'include'});
+    const second=await fetch(base+'/api/v1/me/groups',{credentials:'include'});
+    const created=await write('POST','/api/v1/groups',{name:'CSRF navegador',eventDate:'2100-12-25'});
+    const group=await created.json();
+    const edited=await write('PUT','/api/v1/groups/'+group.group.id+'/admin',{name:'CSRF atualizado',eventDate:'2100-12-25'});
+    const another=await write('POST','/api/v1/groups',{name:'Mesmo token mascarado',eventDate:'2100-12-25'});
+    return [first.status,second.status,created.status,edited.status,another.status];
+  },api);
+  check('one masked token survives authenticated reads and consecutive HTTPS mutations',JSON.stringify(retained)==='[200,200,201,200,201]');
+  check('CSRF cookie remains Secure HttpOnly host-only Lax after ordinary requests',(await context.cookies(api)).some(c=>c.name==='__Host-noel-csrf'&&c.secure&&c.httpOnly&&c.domain==='api.noel.test'&&c.sameSite==='Lax'));
   check('cross-origin CORS authenticated me',await page.evaluate(async base=>(await fetch(base+'/api/v1/auth/me',{credentials:'include'})).status,api)===200);
   check('browser request without credentials cannot authenticate',await page.evaluate(async base=>(await fetch(base+'/api/v1/auth/me',{credentials:'omit'})).status,api)===401);
   await context.close();context=null;
   context=await chromium.launchPersistentContext(profile,options);page=await context.newPage();await page.goto(front);
   check('session survives complete browser close and reopen',await page.evaluate(async base=>(await fetch(base+'/api/v1/auth/me',{credentials:'include'})).status,api)===200);
+  const loginTransition=await page.evaluate(async base=>{
+    const old=(await (await fetch(base+'/api/v1/auth/csrf',{credentials:'include'})).json()).token;
+    const login=await fetch(base+'/api/v1/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':old},body:JSON.stringify({email:'browser@example.test',password:'Synthetic!2026'})});
+    const invalid=await fetch(base+'/api/v1/groups',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':old},body:JSON.stringify({name:'Recusado',eventDate:'2100-12-25'})});
+    const fresh=(await (await fetch(base+'/api/v1/auth/csrf',{credentials:'include'})).json()).token;
+    const valid=await fetch(base+'/api/v1/groups',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':fresh},body:JSON.stringify({name:'Após login',eventDate:'2100-12-25'})});
+    return [login.status,invalid.status,valid.status];
+  },api);
+  check('real HTTPS login invalidates old masked token and fresh bootstrap restores mutations',JSON.stringify(loginTransition)==='[200,403,201]');
   const csrfTests=await page.evaluate(async base=>{
     const denied=await fetch(base+'/api/v1/auth/logout',{method:'POST',credentials:'include'});
     const bootstrap=await (await fetch(base+'/api/v1/auth/csrf',{credentials:'include'})).json();

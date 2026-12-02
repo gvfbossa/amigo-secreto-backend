@@ -4,7 +4,9 @@ API Java 21 / Spring Boot 3.5.16, Maven Wrapper, Spring Security, Validation, JP
 
 ## Versão de autenticação por conta
 
-O modelo anterior foi removido: não há senha administrativa por grupo, Bearer, chaves individuais, reemissão, links secretos ou participantes sem conta. O frontend publicado anterior é **incompatível**; sua adaptação e a publicação coordenada são tarefas posteriores.
+O modelo anterior foi removido: não há senha administrativa por grupo, Bearer, chaves individuais, reemissão, links secretos ou participantes sem conta. O frontend publicado anterior é **incompatível**; a publicação deverá coordenar as versões adaptadas de frontend e backend.
+
+O frontend local já foi adaptado à conta única em tarefa própria. Esta correção do ciclo CSRF mantém seus contratos; os resultados atuais da revalidação estão em [RELATORIO_CORRECAO_CSRF_BACKEND.md](RELATORIO_CORRECAO_CSRF_BACKEND.md), relatório local ignorado pelo Git. Publicação e domínio personalizado continuam pendentes de aprovação operacional.
 
 Somente a V1 foi remodelada, conforme autorização. **É necessária base nova**; bancos anteriores falham por checksum e não são alterados. Não executar Flyway repair, baseline ou clean. Esta implementação não apaga nenhum banco persistente/publicado.
 
@@ -60,6 +62,8 @@ Toda mutação exige o header `X-CSRF-TOKEN` e o cookie CSRF correspondente, inc
 Sessão opaca aleatória de 256 bits; somente SHA-256 persistido. BCrypt custo 12 para senhas. Cookie de autenticação **HttpOnly, host-only, Path=/, SameSite=Lax**, Secure no container, prefixo `__Host-`, Max-Age até 30 dias. Expiração absoluta no servidor; sem renovação silenciosa. Login/cadastro geram nova sessão, revogam a anterior daquele navegador e rotacionam CSRF. Logout revoga a sessão atual; outros dispositivos podem ter sessões independentes da mesma conta. Não usa JSESSIONID ou JWT.
 
 CORS permite credenciais somente nas origens exatas configuradas. A SPA deve usar `withCredentials: true` apenas na API, obter CSRF de `GET /auth/csrf` em JSON, mantê-lo em memória e reenviá-lo no header das mutações. O token mascarado evita repetição do segredo CSRF em respostas comprimidas. Cookies CSRF são HttpOnly e não autenticam. Não guardar credenciais no localStorage/sessionStorage ou URLs. Não configurar logs de corpos/headers Cookie/Set-Cookie, senhas, SQL com valores ou DEBUG de autenticação.
+
+O bootstrap CSRF não recebe query nem corpo. Leituras autenticadas e mutações comuns preservam seu cookie; o token mascarado pode ser reutilizado em sequência. Apenas cadastro/login/logout bem-sucedidos fazem a limpeza prevista nas transições de autenticação, exigindo novo bootstrap. Restaurar a identidade por cookie não é um novo login. A política STATELESS do Spring é compartilhada com o configurer, com invocação explícita das estratégias; não há SessionManagementFilter inferindo autenticação por requisição. CsrfFilter, máscara XOR, validação do header e cookies permanecem ativos.
 
 **Requisito de publicação:** frontend e API devem estar sob HTTPS no mesmo site (`bossawebsolutions.com.br`), em origens distintas se necessário. O nome do domínio personalizado ainda será aprovado. Os atuais `https://amigo-secreto-fde61.web.app` e `https://api.amigosecreto.bossawebsolutions.com.br` são cross-site: esta configuração Lax não autentica essa combinação. SameSite=None não resolve bloqueios de terceiros no Safari/outros navegadores e não é usado como alternativa improvisada. DNS/Firebase/Nginx não foram alterados. Não publicar este backend isoladamente.
 

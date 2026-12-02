@@ -40,9 +40,13 @@ public class SecurityConfig {
                 return request.getHeader(token.getHeaderName())==null?null:delegate.resolveCsrfTokenValue(request,token);
             }
         };
+        // Restauração por cookie não é login. AuthController controla as transições reais.
+        // Em 6.5.11, o setter sessionCreationPolicy ativa detecção implícita e conflita
+        // com requireExplicitAuthenticationStrategy(true); o configurer também lê esta política compartilhada.
+        http.setSharedObject(SessionCreationPolicy.class,SessionCreationPolicy.STATELESS);
         http.csrf(c->c.csrfTokenRepository(csrfRepository).csrfTokenRequestHandler(csrfHandler))
                 .cors(c->c.configurationSource(cors))
-                .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(s->s.requireExplicitAuthenticationStrategy(true))
                 .requestCache(c->c.disable()).logout(c->c.disable())
                 .authorizeHttpRequests(a->a
                         .requestMatchers(HttpMethod.GET,"/actuator/health").permitAll()

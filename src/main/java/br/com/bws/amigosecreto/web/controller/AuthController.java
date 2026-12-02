@@ -4,6 +4,7 @@ import br.com.bws.amigosecreto.application.dto.ApiDtos.*;
 import br.com.bws.amigosecreto.application.service.*;
 import br.com.bws.amigosecreto.config.*;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.*;
 import jakarta.validation.Valid;
@@ -25,7 +26,7 @@ public class AuthController {
     }
     @GetMapping("/csrf")
     @Operation(summary="Obter proteção CSRF",description="Cookie HttpOnly e token mascarado em JSON; enviar token somente no header X-CSRF-TOKEN de mutações. withCredentials obrigatório.")
-    public CsrfResponse csrf(CsrfToken token) { return new CsrfResponse(token.getHeaderName(),token.getToken()); }
+    public CsrfResponse csrf(@Parameter(hidden=true) CsrfToken token) { return new CsrfResponse(token.getHeaderName(),token.getToken()); }
     @PostMapping("/register") @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary="Cadastrar conta e iniciar sessão",description="E-mail não verificado. Cookie persistente HttpOnly; nenhuma credencial no JSON. Exige CSRF inclusive antes do login.")
     public AuthResponse register(@Valid @RequestBody RegisterRequest input,HttpServletRequest request,HttpServletResponse response) {

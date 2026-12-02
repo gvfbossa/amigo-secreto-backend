@@ -1683,16 +1683,6 @@
         "summary": "Obter proteção CSRF",
         "description": "Cookie HttpOnly e token mascarado em JSON; enviar token somente no header X-CSRF-TOKEN de mutações. withCredentials obrigatório.",
         "operationId": "csrf",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/CsrfToken"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -2456,20 +2446,6 @@
           "giftSuggestions",
           "name"
         ]
-      },
-      "CsrfToken": {
-        "type": "object",
-        "properties": {
-          "parameterName": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          },
-          "headerName": {
-            "type": "string"
-          }
-        }
       },
       "CsrfResponse": {
         "type": "object",
