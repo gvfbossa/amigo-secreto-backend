@@ -54,7 +54,17 @@ Cadastro:
 {"name":"Ana","email":"ana@example.test","password":"Exemplo!2026","passwordConfirmation":"Exemplo!2026"}
 ```
 
-Nome/e-mail/senha/confirmação obrigatórios. E-mail válido até 254 unidades UTF-16 após strip/minúsculas com Locale.ROOT. Não remover pontos ou sufixos +. Unicidade por constraint, inclusive concorrência; duplicidade 409 EMAIL_UNAVAILABLE, sem gravação parcial. E-mail **não verificado**: não exibir comprovação de titularidade. Sem recuperação/troca de senha, alteração de perfil ou confirmação de e-mail.
+Nome/e-mail/senha/confirmação obrigatórios. E-mail válido até 254 unidades UTF-16 após strip/minúsculas com Locale.ROOT. Não remover pontos ou sufixos +. Unicidade por constraint, inclusive concorrência; duplicidade 409 EMAIL_UNAVAILABLE, sem gravação parcial. E-mail **não verificado**: não exibir comprovação de titularidade. Sem recuperação/troca de senha ou confirmação de e-mail.
+
+### Meu perfil e minhas sugestões
+
+GET `/auth/me` continua consultando a conta/sessão. PUT `/auth/me` recebe `{"name":"Ana Silva","email":"ana@example.test"}` e retorna o mesmo AuthResponse de GET (user/expiresAt), com status 200. Ambos os campos são obrigatórios: nome não branco até 100 unidades UTF-16; e-mail normalizado/validado até 254, único inclusive entre atualizações concorrentes. O mesmo e-mail da própria conta é permitido. Colisão retorna 409 EMAIL_UNAVAILABLE e não altera nenhum campo. Não enviar userId, id, senha ou outros atributos.
+
+A edição é global: nomes do organizador/participante/destinatário são derivados da conta, inclusive nos grupos existentes. Sessões permanecem vinculadas ao UUID; não há rotação ou renovação do cookie, da expiração ou do CSRF nessa edição. O login posterior usa o e-mail novo e a mesma senha. Atualizar a identidade em memória com a resposta; outros dispositivos recebem os dados atuais ao consultar /auth/me. O e-mail continua não verificado.
+
+GET/PUT `/groups/{groupId}/participants/me` consultam/editam exclusivamente a participação da conta autenticada naquele grupo, retornando ParticipantResponse (id/name/giftSuggestions/createdAt), status 200. PUT reutiliza ParticipantRequest: `{"giftSuggestions":"Livros e chocolate"}`; até 2000 unidades UTF-16, texto aparado, null/omitido/branco limpa. Não aceita nome, e-mail, participante ou usuário arbitrário. Organizador sem vínculo e demais não participantes recebem 403 NOT_PARTICIPATING; grupo inexistente 404. Disponível em OPEN e DRAWN: editar sugestões não modifica composição, restrições ou pares. Sugestões atualizadas são visíveis nas consultas administrativas e à pessoa que o tirou, pela consulta individual autorizada.
+
+Essas mutações exigem a sessão e o X-CSRF-TOKEN mascarado já existentes, sem bootstrap adicional após sucesso. Campos inválidos 400 VALIDATION_ERROR; atributos desconhecidos 400 INVALID_REQUEST; sessão inválida 401 UNAUTHORIZED; CSRF ausente/inválido 403 CSRF_INVALID. Nenhuma mudança de autenticação no frontend é necessária. Relatório local: RELATORIO_PERFIL_E_SUGESTOES_BACKEND.md.
 
 Senha: oito pontos de código Unicode, maiúscula, minúscula, dígito decimal Unicode e pontuação/símbolo (P/S); Unicode bem formado, até 72 bytes UTF-8. Espaços/marcas combinantes não satisfazem especial. Não aparar/normalizar/truncar. Confirmação exatamente igual. Reutilizar validadores/checklist anteriores no cadastro da conta. Login exige senha não vazia/bem formada/até 72 bytes, sem reaplicar complexidade.
 

@@ -44,6 +44,11 @@ public class AuthController {
     @GetMapping("/me") @SecurityRequirement(name="sessionCookie")
     @Operation(summary="Consultar usuário e validar sessão",description="401 para sessão ausente, expirada ou revogada.")
     public AuthResponse me(@AuthenticationPrincipal AccessPrincipal principal) { return auth.me(principal); }
+    @PutMapping("/me") @SecurityRequirement(name="sessionCookie")
+    @Operation(summary="Atualizar meu nome e e-mail",description="Dados globais da própria conta; ambos obrigatórios. Mantém sessão, expiração absoluta e CSRF. E-mail normalizado, único e não verificado.")
+    public AuthResponse updateMe(@AuthenticationPrincipal AccessPrincipal principal,@Valid @RequestBody UpdateProfileRequest input) {
+        return auth.updateMe(principal,input);
+    }
     @PostMapping("/logout") @ResponseStatus(HttpStatus.NO_CONTENT) @SecurityRequirement(name="sessionCookie")
     @Operation(summary="Revogar a sessão atual",description="Exige CSRF; revoga no servidor e remove cookies. Não altera outras sessões/dispositivos.")
     public void logout(@AuthenticationPrincipal AccessPrincipal principal,HttpServletRequest request,HttpServletResponse response) {

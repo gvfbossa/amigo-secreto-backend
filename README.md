@@ -42,10 +42,12 @@ Todos começam por `/api/v1`. JSON, sem autenticação por query/path/header Aut
 | POST | `/auth/register` | Público com CSRF; cadastra e autentica |
 | POST | `/auth/login` | Público com CSRF; autentica |
 | GET | `/auth/me` | Conta; valida sessão e consulta usuário |
+| PUT | `/auth/me` | Conta; altera próprio nome/e-mail globais, sem renovar sessão |
 | POST | `/auth/logout` | Conta com CSRF; revoga sessão atual |
 | POST | `/groups` | Conta; cria grupo próprio |
 | GET | `/groups/{groupId}` | Convite público |
 | POST | `/groups/{groupId}/participants` | Conta; inscreve a si mesmo |
+| GET / PUT | `/groups/{groupId}/participants/me` | Própria participação; consulta/altera sugestões em OPEN e DRAWN |
 | GET | `/me/groups` | Conta; arrays administered/participating |
 | GET / PUT | `/groups/{groupId}/admin` | Proprietário |
 | GET | `/groups/{groupId}/admin/participants` | Proprietário |
@@ -73,7 +75,9 @@ Até 200 participantes, mínimo 3 para sorteio único; estados OPEN/DRAWN; restr
 
 `minGiftAmount`/`maxGiftAmount` são independentes e opcionais, positivos até `9999999999.99`, duas casas, máximo ≥ mínimo. Endereço livre opcional de até 1000 unidades UTF-16, local 250, descrição/sugestões 2000, nomes 100. Data civil hoje/futuro. PUT substitui os opcionais: reenviar os que devem permanecer. Local/endereço são públicos para quem conhece o UUID do convite. Campos desconhecidos são rejeitados.
 
-E-mail: strip nas extremidades, minúsculas com Locale.ROOT, até 254 unidades UTF-16; sem remover pontos/plus ou inferir provedor. Unicidade no banco inclusive em concorrência. E-mail **não é verificado**. Senha: oito pontos de código, maiúscula, minúscula, dígito Unicode e pontuação/símbolo; Unicode bem formado e até 72 bytes UTF-8, sem trim/normalização/truncamento. Confirmação idêntica obrigatória no cadastro. Não há confirmação de e-mail, recuperação/troca de senha, alteração de perfil, telefone, mensageria, exclusão de grupo, reabertura ou novo sorteio.
+E-mail: strip nas extremidades, minúsculas com Locale.ROOT, até 254 unidades UTF-16; sem remover pontos/plus ou inferir provedor. Unicidade no banco inclusive em concorrência. E-mail **não é verificado**. Senha: oito pontos de código, maiúscula, minúscula, dígito Unicode e pontuação/símbolo; Unicode bem formado e até 72 bytes UTF-8, sem trim/normalização/truncamento. Confirmação idêntica obrigatória no cadastro. Não há confirmação de e-mail, recuperação/troca de senha, telefone, mensageria, exclusão de grupo, reabertura ou novo sorteio.
+
+O usuário pode editar nome/e-mail globais por PUT `/auth/me`; a sessão continua vinculada ao UUID, com os mesmos cookies/CSRF e expiração absoluta. PUT exige ambos os campos; e-mail duplicado retorna 409 EMAIL_UNAVAILABLE sem alteração parcial. Sugestões são editáveis somente pelo próprio participante em `/groups/{groupId}/participants/me`, até 2000 unidades UTF-16, inclusive após o sorteio sem mudar os pares. Null, omitido ou branco limpa sugestões. Contratos detalhados no handoff e em openapi.json.
 
 ## Configuração e operação
 

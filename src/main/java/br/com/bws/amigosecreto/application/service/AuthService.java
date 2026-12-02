@@ -66,8 +66,22 @@ public class AuthService {
                 .map(s->new AccessPrincipal(s.getUser().getId(),hash));
     }
     public AuthResponse me(AccessPrincipal principal) {
-        var session=sessions.findByTokenHashAndExpiresAtAfter(principal.sessionHash(),clock.instant()).orElseThrow(AuthService::unauthorized);
+        var session=currentSession(principal);
         return new AuthResponse(ApiMapper.user(session.getUser()),session.getExpiresAt());
+    }
+    @Transactional
+    public AuthResponse updateMe(AccessPrincipal principal,UpdateProfileRequest input) {
+        var session=currentSession(principal);
+        AppUser user=session.getUser();
+        if(!user.getEmail().equals(input.email()) && users.existsByEmail(input.email())) throw duplicateEmail();
+        user.setName(input.name().strip()); user.setEmail(input.email());
+        // A constraint existente arbitra disputas entre contas pelo mesmo e-mail.
+        try { users.saveAndFlush(user); }
+        catch(DataIntegrityViolationException e) { throw duplicateEmail(); }
+        return new AuthResponse(ApiMapper.user(user),session.getExpiresAt());
+    }
+    private UserSession currentSession(AccessPrincipal principal) {
+        return sessions.findByTokenHashAndExpiresAtAfter(principal.sessionHash(),clock.instant()).orElseThrow(AuthService::unauthorized);
     }
     @Transactional public void logout(AccessPrincipal principal) { sessions.deleteByTokenHash(principal.sessionHash()); }
     private String hashIfValid(String value) { return value!=null && value.matches("[A-Za-z0-9_-]{43}")?tokens.hash(value):null; }

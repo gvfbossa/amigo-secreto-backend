@@ -61,6 +61,10 @@ public final class ApiDtos {
         @Override public String toString() { return "LoginRequest[REDACTED]"; }
     }
     public static String normalizeEmail(String value) { return value==null?null:value.strip().toLowerCase(java.util.Locale.ROOT); }
+    public record UpdateProfileRequest(@NotBlank @Size(max=100) String name,
+            @NotBlank @Email @Size(max=254) String email) {
+        public UpdateProfileRequest { email=normalizeEmail(email); }
+    }
     public record ParticipantRequest(@Schema(nullable=true) @Size(max=2000) String giftSuggestions) {}
     public record UserResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) UUID id,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String name,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) String email,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant createdAt) {}
     public record AuthResponse(@Schema(requiredMode=Schema.RequiredMode.REQUIRED) UserResponse user,@Schema(requiredMode=Schema.RequiredMode.REQUIRED) Instant expiresAt) {}

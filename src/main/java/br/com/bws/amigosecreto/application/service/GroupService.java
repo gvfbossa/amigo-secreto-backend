@@ -65,6 +65,16 @@ public class GroupService {
     public List<ParticipantResponse> listParticipants(UUID userId,UUID id) {
         owned(userId,id); return participants.findByGroupIdOrderById(id).stream().map(ApiMapper::participant).toList();
     }
+    public ParticipantResponse participation(UUID userId,UUID groupId) {
+        return ApiMapper.participant(ownParticipant(userId,groupId));
+    }
+    @Transactional
+    public ParticipantResponse updateParticipation(UUID userId,UUID groupId,ParticipantRequest input) {
+        locked(groupId); // Mesma coordenação de remoção/sorteio, sem mudar a composição do grupo.
+        Participant participant=ownParticipant(userId,groupId);
+        participant.setGiftSuggestions(clean(input.giftSuggestions()));
+        return ApiMapper.participant(participant);
+    }
     @Transactional
     public void removeParticipant(UUID userId,UUID groupId,Long participantId) {
         lockedOwnedOpen(userId,groupId); Participant p=participant(groupId,participantId);
@@ -104,8 +114,7 @@ public class GroupService {
         return view(g);
     }
     public IndividualResultResponse individual(UUID userId,UUID groupId) {
-        group(groupId);
-        Participant p=participants.findByGroupIdAndUserId(groupId,userId).orElseThrow(()->new BusinessException(HttpStatus.FORBIDDEN,"NOT_PARTICIPATING","Você não participa deste grupo."));
+        Participant p=ownParticipant(userId,groupId);
         SecretGroup g=p.getGroup(); RecipientResponse recipient=null;
         if(g.getStatus()==GroupStatus.DRAWN) {
             Participant target=results.findByGroupIdAndSourceId(g.getId(),p.getId()).orElseThrow(()->new IllegalStateException("Resultado ausente")).getTarget();
@@ -136,6 +145,10 @@ public class GroupService {
         return g;
     }
     private Participant participant(UUID groupId,Long id) { return participants.findByIdAndGroupId(id,groupId).orElseThrow(GroupService::notFound); }
+    private Participant ownParticipant(UUID userId,UUID groupId) {
+        group(groupId);
+        return participants.findByGroupIdAndUserId(groupId,userId).orElseThrow(()->new BusinessException(HttpStatus.FORBIDDEN,"NOT_PARTICIPATING","Você não participa deste grupo."));
+    }
     private static BusinessException notFound() { return new BusinessException(HttpStatus.NOT_FOUND,"NOT_FOUND","Recurso não encontrado."); }
     private static BusinessException error(String code,String message) { return new BusinessException(HttpStatus.CONFLICT,code,message); }
     private static String clean(String value) { return value==null||value.isBlank()?null:value.strip(); }

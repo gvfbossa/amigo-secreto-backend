@@ -40,7 +40,7 @@ public class OpenApiErrorsConfig {
                 if(!anonymous || path.equals("/api/v1/auth/login")) add(operation,"401","Sessão ausente/expirada/revogada ou credenciais inválidas");
                 if(!anonymous || mutation) add(operation,"403","Sem permissão, sem participação ou CSRF inválido");
                 if(!auth && path.contains("{groupId}")) add(operation,"404","Recurso não encontrado no grupo");
-                if(mutation && !auth || path.equals("/api/v1/auth/register"))
+                if(mutation && !auth || path.equals("/api/v1/auth/register") || mutation && path.equals("/api/v1/auth/me"))
                     add(operation,"409","E-mail indisponível, participação duplicada, grupo sorteado, restrição duplicada, sorteio impossível, limite ou conflito");
                 if(mutation) {
                     if(operation.getSecurity()==null) operation.setSecurity(new java.util.ArrayList<>());
