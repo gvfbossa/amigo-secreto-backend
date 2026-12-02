@@ -1,6 +1,6 @@
 # Handoff do frontend — Amigo Secreto
 
-Este documento descreve os contratos efetivamente implementados no backend Java/Spring. É autocontido: o agente do frontend não precisa acessar o código-fonte do backend. O frontend ainda não foi implementado. A etapa posterior utilizará Angular com Tailwind CSS em outro diretório.
+Este documento descreve os contratos efetivamente implementados no backend Java/Spring. É autocontido: o agente do frontend não precisa acessar o código-fonte do backend. Este handoff foi atualizado para as melhorias MEL. O frontend publicado anterior precisa de implementação coordenada, em outro repositório.
 
 ## Visão geral e conexão
 
@@ -12,7 +12,7 @@ O organizador cria um grupo com senha administrativa, compartilha o identificado
 - OpenAPI vivo: `http://127.0.0.1:8080/v3/api-docs`.
 - O arquivo `openapi.json` na raiz é a exportação da especificação servida pela aplicação. Este documento descreve também as regras de negócio e fluxos necessários à interface.
 - Banco H2 persistido no diretório local `data/`; console H2 desabilitado.
-- Não existe deploy, HTTPS ou infraestrutura de produção nesta entrega. O processo escuta somente `127.0.0.1` por padrão.
+- A execução local escuta em `127.0.0.1` por padrão. No profile `container`, usar HTTPS/Nginx conforme o guia; Swagger/OpenAPI ficam desabilitados.
 
 Os exemplos usam o UUID fictício `12345678-1234-4234-8234-123456789abc`, IDs numéricos ilustrativos, datas em 2100 e credenciais sintéticas de 43 caracteres. Nenhuma credencial dos exemplos autentica na aplicação real. Substitua os valores pelas respostas reais. Os instantes de exemplo não representam o relógio do servidor.
 
@@ -63,16 +63,19 @@ Evite converter `eventDate` para um instante UTC que possa mudar o dia ao format
 | Criação de grupo | `description` | string ou null | Não | Até 2000 caracteres |
 | Criação de grupo | `eventDate` | string/date | Sim | ISO `YYYY-MM-DD`, hoje ou futuro |
 | Criação de grupo | `location` | string ou null | Não | Até 250 caracteres |
-| Criação de grupo | `giftAmount` | number decimal | Sim | De 0 a 9999999999.99; até 10 dígitos inteiros e 2 decimais; envie número JSON, não moeda formatada |
-| Criação de grupo | `adminPassword` | string | Sim | De 10 a 72 caracteres ASCII imprimíveis, intervalo U+0020–U+007E; acentos, emoji e controles não são aceitos |
-| Edição de grupo | Mesmos campos da criação, exceto `adminPassword` | Conforme acima | Conforme acima | PUT substitui todos os campos editáveis; não recebe senha |
-| Login | `password` | string | Sim | Mesma regra de formato da senha administrativa; não remover espaços |
+| Criação de grupo | `address` | string ou null | Não | Endereço completo livre, até 1000 caracteres, independente de location |
+| Criação de grupo | `minGiftAmount` | number decimal ou null | Não | Positivo, até 9999999999.99, no máximo duas casas decimais |
+| Criação de grupo | `maxGiftAmount` | number decimal ou null | Não | Positivo, até 9999999999.99, até duas casas; máximo >= mínimo quando ambos informados |
+| Criação de grupo | `organizerParticipant` | ParticipantRequest ou null | Não | Objeto {name, giftSuggestions?} inscreve na mesma transação; omitido/null não inscreve |
+| Criação de grupo | `adminPassword` | string | Sim | Mínimo de 8 pontos de código Unicode, maiúscula, minúscula, número decimal e pontuação/símbolo; até 72 bytes UTF-8. Espaços e marcas combinantes não contam como especial |
+| Edição de grupo | Mesmos campos do evento, exceto `adminPassword` e `organizerParticipant` | Conforme acima | Conforme acima | PUT substitui todos os campos editáveis; não recebe senha |
+| Login | `password` | string | Sim | Senha cadastrada, sem complexidade nova; não vazia e até 72 bytes UTF-8, sem aparar/normalizar |
 | Cadastro de participante | `name` | string | Sim | Não vazio nem apenas espaços, até 100 caracteres |
 | Cadastro de participante | `giftSuggestions` | string ou null | Não | Até 2000 caracteres |
 | Restrição | `sourceId` | integer/int64 | Sim | Positivo; participante existente no grupo |
 | Restrição | `targetId` | integer/int64 | Sim | Positivo; participante existente no mesmo grupo e distinto da origem |
 
-Nomes são aparados nas extremidades no servidor. Campos opcionais de texto vazios ou com apenas espaços tornam-se `null`; demais textos opcionais também são aparados. A senha não é aparada. Nomes repetidos são permitidos: listas e seleções devem identificar a pessoa pelo ID. Os limites de texto do Bean Validation seguem o comprimento de `String` Java; caracteres fora do plano básico, como certos emojis, podem ocupar duas unidades de comprimento.
+Nomes são aparados nas extremidades no servidor. Campos opcionais de texto vazios ou com apenas espaços tornam-se `null`; demais textos opcionais também são aparados. A senha não é aparada nem normalizada. Para senha, mínimo conta pontos de código (`Array.from(value).length`); máximo conta bytes (`new TextEncoder().encode(value).length <= 72`), não apenas maxlength. As categorias de letras/dígitos são Unicode; especial é pontuação ou símbolo. Nomes repetidos são permitidos: listas e seleções devem identificar a pessoa pelo ID. Os limites de texto do Bean Validation seguem o comprimento de `String` Java; caracteres fora do plano básico, como certos emojis, podem ocupar duas unidades de comprimento.
 
 ### Objetos de saída
 
@@ -80,8 +83,8 @@ Todos os campos listados em cada objeto são enviados. Campos explicitamente anu
 
 | Objeto | Campos e tipos |
 | --- | --- |
-| `GroupResponse` | `id: string/uuid`, `name: string`, `organizerName: string`, `description: string|null`, `eventDate: string/date`, `location: string|null`, `giftAmount: number`, `status: OPEN|DRAWN`, `createdAt: string/date-time`, `drawnAt: string/date-time|null`, `participantCount: integer/int64` |
-| `CreatedGroupResponse` | `group: GroupResponse`, `participationPath: string`, `adminLoginPath: string` |
+| `GroupResponse` | `id: string/uuid`, `name: string`, `organizerName: string`, `description: string|null`, `eventDate: string/date`, `location: string|null`, `address: string|null`, `minGiftAmount: number|null`, `maxGiftAmount: number|null`, `status: OPEN|DRAWN`, `createdAt: string/date-time`, `drawnAt: string/date-time|null`, `participantCount: integer/int64` |
+| `CreatedGroupResponse` | `group: GroupResponse`, `participationPath: string`, `adminLoginPath: string`, `organizerParticipant: ParticipantAccessResponse|null` |
 | `ParticipantResponse` | `id: integer/int64`, `name: string`, `giftSuggestions: string|null`, `createdAt: string/date-time` |
 | `ParticipantAccessResponse` | `participant: ParticipantResponse`, `token: string` |
 | `TokenResponse` | `token: string` |
@@ -128,7 +131,9 @@ Requisição completa:
   "description": "Confraternização de fim de ano",
   "eventDate": "2100-12-20",
   "location": "Salão da família",
-  "giftAmount": 100.0,
+  "address": "Rua Exemplo, 10 — salão",
+  "minGiftAmount": 50.0,
+  "maxGiftAmount": 100.0,
   "adminPassword": "SenhaExemplo!2026"
 }
 ```
@@ -144,14 +149,17 @@ Resposta `201 Created`, com header `Location: /api/v1/groups/12345678-1234-4234-
     "description": "Confraternização de fim de ano",
     "eventDate": "2100-12-20",
     "location": "Salão da família",
-    "giftAmount": 100.0,
+    "address": "Rua Exemplo, 10 — salão",
+    "minGiftAmount": 50.0,
+    "maxGiftAmount": 100.0,
     "status": "OPEN",
     "createdAt": "2100-11-29T18:00:00Z",
     "drawnAt": null,
     "participantCount": 0
   },
   "participationPath": "/api/v1/groups/12345678-1234-4234-8234-123456789abc/participants",
-  "adminLoginPath": "/api/v1/groups/12345678-1234-4234-8234-123456789abc/admin/sessions"
+  "adminLoginPath": "/api/v1/groups/12345678-1234-4234-8234-123456789abc/admin/sessions",
+  "organizerParticipant": null
 }
 ```
 
@@ -171,7 +179,9 @@ Resposta `200 OK`:
   "description": "Confraternização de fim de ano",
   "eventDate": "2100-12-20",
   "location": "Salão da família",
-  "giftAmount": 100.0,
+  "address": "Rua Exemplo, 10 — salão",
+  "minGiftAmount": 50.0,
+  "maxGiftAmount": 100.0,
   "status": "OPEN",
   "createdAt": "2100-11-29T18:00:00Z",
   "drawnAt": null,
@@ -250,7 +260,9 @@ Resposta `200 OK`:
   "description": "Confraternização de fim de ano",
   "eventDate": "2100-12-20",
   "location": "Salão da família",
-  "giftAmount": 100.0,
+  "address": "Rua Exemplo, 10 — salão",
+  "minGiftAmount": 50.0,
+  "maxGiftAmount": 100.0,
   "status": "OPEN",
   "createdAt": "2100-11-29T18:00:00Z",
   "drawnAt": null,
@@ -273,7 +285,9 @@ Requisição completa:
   "description": "Confraternização de fim de ano",
   "eventDate": "2100-12-20",
   "location": "Salão da família",
-  "giftAmount": 100.0
+  "address": "Rua Exemplo, 10 — salão",
+  "minGiftAmount": 50.0,
+  "maxGiftAmount": 100.0
 }
 ```
 
@@ -287,7 +301,9 @@ Resposta `200 OK`:
   "description": "Confraternização de fim de ano",
   "eventDate": "2100-12-20",
   "location": "Salão da família",
-  "giftAmount": 100.0,
+  "address": "Rua Exemplo, 10 — salão",
+  "minGiftAmount": 50.0,
+  "maxGiftAmount": 100.0,
   "status": "OPEN",
   "createdAt": "2100-11-29T18:00:00Z",
   "drawnAt": null,
@@ -471,7 +487,9 @@ Resposta `200 OK`:
   "description": "Confraternização de fim de ano",
   "eventDate": "2100-12-20",
   "location": "Salão da família",
-  "giftAmount": 100.0,
+  "address": "Rua Exemplo, 10 — salão",
+  "minGiftAmount": 50.0,
+  "maxGiftAmount": 100.0,
   "status": "DRAWN",
   "createdAt": "2100-11-29T18:00:00Z",
   "drawnAt": "2100-11-29T19:00:00Z",
@@ -503,7 +521,9 @@ Resposta `200 OK` antes do sorteio:
     "description": "Confraternização de fim de ano",
     "eventDate": "2100-12-20",
     "location": "Salão da família",
-    "giftAmount": 100.0,
+    "address": "Rua Exemplo, 10 — salão",
+    "minGiftAmount": 50.0,
+    "maxGiftAmount": 100.0,
     "status": "OPEN",
     "createdAt": "2100-11-29T18:00:00Z",
     "drawnAt": null,
@@ -525,7 +545,9 @@ Resposta `200 OK` após o sorteio:
     "description": "Confraternização de fim de ano",
     "eventDate": "2100-12-20",
     "location": "Salão da família",
-    "giftAmount": 100.0,
+    "address": "Rua Exemplo, 10 — salão",
+    "minGiftAmount": 50.0,
+    "maxGiftAmount": 100.0,
     "status": "DRAWN",
     "createdAt": "2100-11-29T18:00:00Z",
     "drawnAt": "2100-11-29T19:00:00Z",
@@ -659,7 +681,7 @@ Rejeições de CORS ocorrem na infraestrutura do Spring e podem não usar o JSON
 - Prefira memória para tokens administrativos e individuais enquanto a aplicação está aberta. Recarregar a página pode exigir autenticação ou reinserção da credencial.
 - Evite `localStorage`: um script injetado consegue lê-lo. `sessionStorage` também é acessível a scripts e não elimina risco de XSS. Se persistência for oferecida futuramente, deve ser escolha explícita e informada do usuário, com análise específica; não é uma exigência deste MVP.
 - O participante precisa de backup privado do seu token porque não há conta ou recuperação após o sorteio. Ofereça ação explícita de copiar ou salvar a credencial localmente, com orientação para guardá-la privadamente; não grave arquivos automaticamente nem envie a serviços externos.
-- Não transporte tokens em path, query string, fragmento de URL, links de compartilhamento, analytics, logs, capturas de erros ou mensagens de toast detalhadas. O UUID público pode estar no link; o token privado não.
+- Nunca transportar tokens em path/query, analytics, logs, capturas de erros ou toasts. Para MEL-007, o frontend pode montar link individual secreto em fragmento, capturá-lo/removê-lo com history.replaceState e usar Bearer. Não transformar a chave em convite público. Telefone e wa.me pertencem somente ao frontend.
 - Envie o token exclusivamente em `Authorization`. Um interceptor Angular deve anexá-lo apenas à URL confiável da API e à categoria correta de rota. Não anexe credenciais a recursos externos ou indiscriminadamente a todas as requisições.
 - Não registre corpos de login, cadastro com token, reemissão ou resultado no console, ferramentas de telemetria ou interceptores de depuração. Redija também headers de autenticação em qualquer ferramenta de diagnóstico.
 - Não deixe a senha em estados globais, histórico de formulários, serviços persistentes ou logs. Não altere espaços da senha antes de enviar.
@@ -748,7 +770,7 @@ PARTICIPANT_TOKEN=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 # 1. Criar; usar o UUID efetivamente retornado nos próximos comandos.
 curl -i -X POST "$API/groups" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Amigo Secreto da Família","organizerName":"Ana","description":"Confraternização de fim de ano","eventDate":"2100-12-20","location":"Salão da família","giftAmount":100.00,"adminPassword":"SenhaExemplo!2026"}'
+  -d '{"name":"Amigo Secreto da Família","organizerName":"Ana","description":"Confraternização de fim de ano","eventDate":"2100-12-20","location":"Salão da família","address":"Rua Exemplo, 10 — salão","minGiftAmount":50.00,"maxGiftAmount":100.00,"adminPassword":"SenhaExemplo!2026"}'
 
 # 2. Consultar grupo público.
 curl -i "$API/groups/$GROUP_ID"
@@ -770,7 +792,7 @@ curl -i "$API/groups/$GROUP_ID/admin" \
 # 6. Substituir informações editáveis do evento.
 curl -i -X PUT "$API/groups/$GROUP_ID/admin" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name":"Amigo Secreto da Família","organizerName":"Ana","description":"Confraternização de fim de ano","eventDate":"2100-12-20","location":"Salão da família","giftAmount":100.00}'
+  -d '{"name":"Amigo Secreto da Família","organizerName":"Ana","description":"Confraternização de fim de ano","eventDate":"2100-12-20","location":"Salão da família","address":"Rua Exemplo, 10 — salão","minGiftAmount":50.00,"maxGiftAmount":100.00}'
 
 # 8. Listar participantes.
 curl -i "$API/groups/$GROUP_ID/admin/participants" \
@@ -829,3 +851,34 @@ A entrada pública em grupos é aberta a quem conhece o UUID e não exige convit
 API prevista: `https://api.amigosecreto.bossawebsolutions.com.br`, preservando `/api/v1`. A origem definitiva do Firebase ainda precisa ser definida e incluída explicitamente em `CORS_ORIGINS` (HTTPS, sem barra final). Não usar wildcard ou cookies/`withCredentials`. Swagger e OpenAPI ao vivo ficam desabilitados no profile publicado; o contrato exportado continua em `openapi.json`.
 
 Criação pública, inscrição pública e consulta individual agora também podem responder **429 / RATE_LIMITED**, com o mesmo JSON `ApiError` e `Retry-After` em segundos. Por IP compartilhado, os padrões são 20 criações, 240 inscrições e 600 consultas em 900 segundos; erros também consomem cota dessas três operações. O limite de login continua 10 por IP/grupo e 30 por IP/900 segundos. Pausar a operação conforme `Retry-After`, inclusive em chamadas sem credencial válida. Não repetir automaticamente POSTs. Rotas, payloads, DTOs e tokens não mudaram. Rejeições pelo Nginx, como corpo acima de 32 KiB, podem não retornar JSON. Consulte o guia e o relatório de preparação para condições de proxy, riscos e validações.
+
+
+## MEL-001/002/003/005/006/007 — implementação coordenada
+
+Esta versão é incompatível com o frontend anterior que envia/lê `giftAmount`. Não há alias de compatibilidade. Atualizar DTOs/forms e renderizar quatro situações: sem faixa, só mínimo, só máximo, ou ambos (igualdade permitida). Zero é inválido; vazios viram null/omissão. PUT substitui o evento: omitir opcionais ou enviar null limpa seus valores.
+
+`address` e `location` são independentes e visíveis no grupo público, administração e `event` individual. Google Maps será montado no frontend com encodeURIComponent, sem consultas externas no servidor.
+
+Exemplo com organizador participante:
+
+```json
+{
+  "name": "Natal da família",
+  "organizerName": "Ana",
+  "eventDate": "2100-12-20",
+  "location": "Salão da família",
+  "address": "Rua Exemplo, 10, bloco B — referência livre",
+  "minGiftAmount": 50.00,
+  "maxGiftAmount": 100.00,
+  "adminPassword": "SenhaNova!2026",
+  "organizerParticipant": {"name": "Ana", "giftSuggestions": "Livros e chocolate"}
+}
+```
+
+A resposta terá `group.participantCount: 1` e `organizerParticipant: {participant, token}`. Sem opt-in, contador zero e resposta null. Mostrar/guardar a chave individual sem confundi-la com senha/token administrativo. Não refazer a inscrição depois de criação com opt-in; não repetir POST automaticamente após falha de rede. Não há login automático, troca/recuperação de senha ou novo endpoint.
+
+MEL-006: histórico local deve conter apenas {id, name}; nunca senha/token/sessão. O link frontend contém UUID e exige login no endpoint existente `/api/v1/groups/{groupId}/admin/sessions`. Remover do histórico é somente local; não solicitar listagem global.
+
+MEL-007: frontend pode gerar, por exemplo, `https://<FRONTEND>/meu-segredo#key=<CHAVE>` e abrir wa.me com mensagem codificada. O fragmento é decisão do frontend e não é enviado no HTTP. Capturar/remover da barra, validar 43 caracteres e usar Bearer. Preservar `/meu-segredo` sem fragmento para inserção manual. Não enviar telefone ao backend. Chaves reemitidas invalidam os links anteriores; chaves não aparecem em listagens.
+
+Banco: por autorização explícita de reinício do produto em desenvolvimento, a V1 foi remodelada e exige base nova. V1 anterior gera erro de checksum; não usar repair/clean para adaptação automática. Não foi feita limpeza real. Publicar frontend e backend coordenadamente com backup/base nova planejados. Se voltar a ser necessário preservar a base antiga, não publicar esta V1 remodelada: criar uma migration incremental aprovada.

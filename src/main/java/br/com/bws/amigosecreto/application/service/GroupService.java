@@ -32,9 +32,10 @@ public class GroupService {
         SecretGroup g=new SecretGroup();
         g.setId(tokens.publicId()); g.setName(input.name().strip()); g.setOrganizerName(input.organizerName().strip());
         g.setDescription(clean(input.description())); g.setEventDate(input.eventDate()); g.setLocation(clean(input.location()));
-        g.setGiftAmount(input.giftAmount()); g.setPasswordHash(encoder.encode(input.adminPassword()));
+        g.setAddress(clean(input.address())); g.setMinGiftAmount(input.minGiftAmount()); g.setMaxGiftAmount(input.maxGiftAmount()); g.setPasswordHash(encoder.encode(input.adminPassword()));
         g.setStatus(GroupStatus.OPEN); g.setCreatedAt(Instant.now()); groups.save(g);
-        return new CreatedGroupResponse(view(g),"/api/v1/groups/"+g.getId()+"/participants","/api/v1/groups/"+g.getId()+"/admin/sessions");
+        ParticipantAccessResponse organizer=input.organizerParticipant()==null?null:addParticipant(g,input.organizerParticipant());
+        return new CreatedGroupResponse(view(g),"/api/v1/groups/"+g.getId()+"/participants","/api/v1/groups/"+g.getId()+"/admin/sessions",organizer);
     }
     public GroupResponse get(UUID id) { return view(group(id)); }
     @Transactional
@@ -42,13 +43,15 @@ public class GroupService {
         SecretGroup g=locked(id);
         g.setName(input.name().strip()); g.setOrganizerName(input.organizerName().strip());
         g.setDescription(clean(input.description())); g.setEventDate(input.eventDate());
-        g.setLocation(clean(input.location())); g.setGiftAmount(input.giftAmount());
+        g.setLocation(clean(input.location())); g.setAddress(clean(input.address())); g.setMinGiftAmount(input.minGiftAmount()); g.setMaxGiftAmount(input.maxGiftAmount());
         return view(g);
     }
     @Transactional
     public ParticipantAccessResponse join(UUID id,ParticipantRequest input) {
-        SecretGroup g=lockedOpen(id);
-        if(participants.countByGroupId(id)>=200) throw error("PARTICIPANT_LIMIT","O grupo atingiu o limite de 200 participantes.");
+        return addParticipant(lockedOpen(id),input);
+    }
+    private ParticipantAccessResponse addParticipant(SecretGroup g,ParticipantRequest input) {
+        if(participants.countByGroupId(g.getId())>=200) throw error("PARTICIPANT_LIMIT","O grupo atingiu o limite de 200 participantes.");
         String token=tokens.generate(); Participant p=new Participant();
         p.setGroup(g); p.setName(input.name().strip()); p.setGiftSuggestions(clean(input.giftSuggestions()));
         p.setCreatedAt(Instant.now()); p.setTokenHash(tokens.hash(token)); participants.save(p);
@@ -110,7 +113,7 @@ public class GroupService {
         return new IndividualResultResponse(g.getStatus(),view(g),recipient);
     }
     private GroupResponse view(SecretGroup g) {
-        return new GroupResponse(g.getId(),g.getName(),g.getOrganizerName(),g.getDescription(),g.getEventDate(),g.getLocation(),g.getGiftAmount(),g.getStatus(),g.getCreatedAt(),g.getDrawnAt(),participants.countByGroupId(g.getId()));
+        return ApiMapper.group(g,participants.countByGroupId(g.getId()));
     }
     private SecretGroup group(UUID id) { return groups.findById(id).orElseThrow(GroupService::notFound); }
     private SecretGroup locked(UUID id) { return groups.findLockedById(id).orElseThrow(GroupService::notFound); }

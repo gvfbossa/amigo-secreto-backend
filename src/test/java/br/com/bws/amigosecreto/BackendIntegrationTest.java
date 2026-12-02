@@ -43,7 +43,7 @@ class BackendIntegrationTest {
     private record Person(long id,String name,String token) {}
     private Map<String,Object> event() {
         return Map.of("name","Equipe BWS","organizerName","Ana","description","Confraternização",
-                "eventDate",LocalDate.now().plusDays(30).toString(),"location","Salão","giftAmount",100.00);
+                "eventDate",LocalDate.now().plusDays(30).toString(),"location","Salão","minGiftAmount",100.00);
     }
     private Group createGroup() throws Exception {
         Map<String,Object> input=new HashMap<>(event()); input.put("adminPassword","Segredo-Forte-123");

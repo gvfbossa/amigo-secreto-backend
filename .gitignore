@@ -12,3 +12,4 @@
 !.env.example
 __pycache__/
 *.pyc
+/RELATORIO_IMPLEMENTACAO_MELHORIAS_BACKEND.md

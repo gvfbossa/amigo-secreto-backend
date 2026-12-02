@@ -110,7 +110,7 @@ try:
     check('unauthorized preflight', request('OPTIONS', '/api/v1/groups', headers={
         'Origin': 'https://evil.example', 'Access-Control-Request-Method': 'POST'})[0] == 403)
     payload = {'name': 'Grupo fictício de validação Docker', 'organizerName': 'Teste',
-               'eventDate': '2100-12-20', 'giftAmount': 50, 'adminPassword': 'Synthetic-test-only-123'}
+               'eventDate': '2100-12-20', 'minGiftAmount': 50, 'maxGiftAmount': 100, 'adminPassword': 'Synthetic-test-only-123'}
     status, _, group = request('POST', '/api/v1/groups', payload)
     check('create synthetic group', status == 201)
     group_id = group['group']['id']

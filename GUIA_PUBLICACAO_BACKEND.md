@@ -2,6 +2,10 @@
 
 Este guia prepara uma publicação futura de homologação com instância única: Firebase Hosting → HTTPS/Nginx/Certbot existentes → `127.0.0.1:<HOST_PORT>` → container Java 21 → H2 no volume `/app/data`. Nenhum comando de publicação foi executado nesta preparação. Execute comandos da VPS somente na etapa posterior autorizada, com uma conta já habilitada para Docker; este guia não instala serviços nem altera permissões globais.
 
+## Compatibilidade da versão MEL
+
+A V1 foi remodelada por autorização explícita de reinício da base em desenvolvimento. Esta versão exige base nova e frontend atualizado para minGiftAmount/maxGiftAmount, endereço e nova política de senha. Flyway recusará o checksum de uma base com a V1 anterior. Não executar repair/clean para mascarar a incompatibilidade. Planejar backup, base nova e publicação coordenada. Nenhum banco existente foi acessado/zerado nesta implementação. Rollback continua condicionado à compatibilidade do schema; não iniciar a imagem antiga contra o schema remodelado.
+
 ## Valores a definir
 
 | Valor | Como obter |

@@ -2,6 +2,14 @@
 
 MVP REST em Java 21, Spring Boot 3.5.16, Maven, JPA, Spring Security, Bean Validation, H2 em arquivo e Swagger. Sem frontend ou serviços externos.
 
+## Melhorias MEL e compatibilidade
+
+Foram implementados valores opcionais e independentes `minGiftAmount`/`maxGiftAmount`, endereço livre `address` (até 1000 caracteres), nova política de senha administrativa e participação opcional do organizador na criação. `giftAmount` foi removido e é rejeitado como campo desconhecido. Valores devem ser positivos, ter até duas casas decimais e não ultrapassar `9999999999.99`; máximo não pode ser menor que mínimo.
+
+**Decisão de desenvolvimento autorizada:** a V1 foi remodelada, sem V2 e sem conversão do valor antigo. Esta versão exige base nova. Banco com a V1 anterior será recusado por checksum; não executar `repair` para mascarar a incompatibilidade. Nenhum banco real foi limpo. O frontend anterior precisa ser atualizado em conjunto; consultar o handoff e o relatório local `RELATORIO_IMPLEMENTACAO_MELHORIAS_BACKEND.md`.
+
+`organizerParticipant` omitido ou null não inscreve o organizador. Para participar, enviar objeto com `name` e `giftSuggestions` opcional. A resposta contém `organizerParticipant: {participant, token}` nesse caso; a chave é individual e não substitui login administrativo. A criação é transacional.
+
 ## Homologação e publicação
 
 Backend preparado para Firebase Hosting → Nginx/HTTPS existente → container Java 21 com H2 persistente. Consulte [GUIA_PUBLICACAO_BACKEND.md](GUIA_PUBLICACAO_BACKEND.md) para build, Docker Hub, Compose, CORS, IP real, backup/restauração e rollback; os resultados estão em [RELATORIO_PREPARACAO_DEPLOY_BACKEND.md](RELATORIO_PREPARACAO_DEPLOY_BACKEND.md).
@@ -84,15 +92,15 @@ Não habilite logs de corpo HTTP, parâmetros, SQL com valores ou DEBUG de auten
 
 Todas as chamadas abaixo usam JSON. Troque os valores em maiúsculas pelas credenciais recebidas. As datas de exemplo são futuras: use a data real do seu evento.
 
-Criar grupo (a senha deve ter entre 10 e 72 caracteres ASCII imprimíveis):
+Criar grupo (a senha deve ter no mínimo 8 caracteres, maiúscula, minúscula, número e pontuação/símbolo, até 72 bytes UTF-8):
 
 ```bash
 curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/groups \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Equipe BWS","organizerName":"Ana","description":"Confraternização","eventDate":"2100-12-20","location":"Salão","giftAmount":100.00,"adminPassword":"Uma-frase-secreta-123"}'
+  -d '{"name":"Equipe BWS","organizerName":"Ana","description":"Confraternização","eventDate":"2100-12-20","location":"Salão","address":"Rua Exemplo, 10 — salão","minGiftAmount":50.00,"maxGiftAmount":100.00,"adminPassword":"Uma-frase-secreta-123"}'
 ```
 
-A resposta contém `group.id`, `participationPath` e `adminLoginPath`. Guarde o ID e a senha. Não há listagem global de grupos, recuperação da senha ou conta de usuário.
+A resposta contém `group.id`, `participationPath`, `adminLoginPath` e `organizerParticipant` (null por padrão). Guarde o ID e a senha. Não há listagem global de grupos, recuperação da senha ou conta de usuário.
 
 Consultar evento público:
 
@@ -141,11 +149,11 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/me/result \
   -H 'Authorization: Bearer PARTICIPANT_TOKEN'
 ```
 
-Antes do sorteio: `status: "OPEN"`, `recipient: null`. Depois: `status: "DRAWN"` e o nome/sugestões da pessoa sorteada. O mesmo token sempre consulta o mesmo participante. Não coloque tokens em URLs.
+Antes do sorteio: `status: "OPEN"`, `recipient: null`. Depois: `status: "DRAWN"` e o nome/sugestões da pessoa sorteada. O mesmo token sempre consulta o mesmo participante. O backend recebe tokens somente no header Bearer. Para MEL-007, o frontend pode gerar um link secreto com fragmento, capturando/removendo o fragmento antes de usar Bearer. Nunca enviar chave por query/path. Não há telefone ou integração de mensageria no backend.
 
 ## Decisões e limites de segurança
 
-Senhas usam BCrypt com custo 12. Tokens opacos de 256 bits usam `SecureRandom`; somente SHA-256 dos tokens é persistido. Sessões administrativas têm validade e logout; tokens individuais não expiram e só podem ser reemitidos antes do sorteio. Nenhum endpoint administrativo revela resultados ou lista tokens. O organizador que também participa precisa do próprio token individual.
+Senhas usam BCrypt com custo 12 e limite de 72 bytes UTF-8, sem truncar, aparar ou normalizar. Novas senhas exigem 8 pontos de código, maiúscula, minúscula, número e pontuação/símbolo; o login aceita senhas legadas sem a nova complexidade. Tokens opacos de 256 bits usam `SecureRandom`; somente SHA-256 dos tokens é persistido. Sessões administrativas têm validade e logout; tokens individuais não expiram e só podem ser reemitidos antes do sorteio. Nenhum endpoint administrativo revela resultados ou lista tokens. O organizador que também participa precisa do próprio token individual.
 
 O ID público funciona como convite: quem o conhece pode consultar o evento e ingressar enquanto aberto. Não existe comprovação de identidade; nomes repetidos e múltiplas inscrições são possíveis, cabendo ao organizador conferir a lista. A adição administrativa entrega o token ao organizador para repasse privado; ele deve ser tratado como segredo.
 
@@ -154,3 +162,6 @@ O limitador de login é local à instância, reinicia com o processo e conta tam
 A execução de desenvolvimento usa HTTP e loopback. Para homologação, o profile `container` pressupõe HTTPS terminado no Nginx e acesso à porta do backend somente pelo loopback do host. Arquivos H2 não são criptografados; quem acessa o banco ou a máquina pode ler os resultados. A privacidade é garantida na API, não contra o operador da máquina, participantes que compartilhem tokens ou inferências com poucos participantes. Faça backup do banco somente com a aplicação parada e proteja o arquivo. As informações do evento continuam editáveis após o sorteio; participantes, restrições e resultados ficam congelados.
 
 Compatibilidade de versões: [Spring Boot 3.5](https://docs.spring.io/spring-boot/3.5/system-requirements.html) e [matriz oficial Springdoc](https://springdoc.org/v2/).
+
+
+SQL em PostgreSQL 16 local já instalado pode ser validado com `python3 deploy/validation/postgres_schema_smoke.py`. O script cria/remove um cluster temporário sem TCP. Não muda o runtime H2 nem testa a aplicação/Flyway em PostgreSQL. Os testes Maven cobrem Flyway/Hibernate em H2, instalação nova, reinicialização e recusa segura da V1 antiga.

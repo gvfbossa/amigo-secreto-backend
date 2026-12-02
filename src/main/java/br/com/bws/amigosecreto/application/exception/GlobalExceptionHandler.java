@@ -24,7 +24,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> validation(MethodArgumentNotValidException e) {
         var fields=e.getBindingResult().getFieldErrors().stream()
-                .map(f->new ApiError.FieldError(f.getField(), "Valor inválido ou fora dos limites permitidos.")).distinct().toList();
+                .map(f->new ApiError.FieldError(f.getField(),
+                        "AdminPassword".equals(f.getCode()) || "ValidGiftRange".equals(f.getCode())
+                                ? f.getDefaultMessage() : "Valor inválido ou fora dos limites permitidos.")).distinct().toList();
         return ResponseEntity.badRequest().body(new ApiError(Instant.now(),400,"VALIDATION_ERROR","Verifique os campos informados.",fields));
     }
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
